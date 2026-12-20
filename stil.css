@@ -8,7 +8,7 @@ button{cursor:pointer;touch-action:manipulation}
 #oben{display:flex;gap:6px;padding:calc(6px + env(safe-area-inset-top)) 8px 6px;z-index:2}
 #oben{position:relative;z-index:6;min-height:56px}
 .sp{flex:1;min-width:0;max-width:33.5%;margin:0 auto;background:var(--papier);border:3px solid var(--linie);border-radius:13px;padding:0;text-align:left;overflow:hidden}
-.sp .gesicht{position:relative;height:clamp(64px,13dvh,120px);background:#f0dcc0;display:none}
+.sp .gesicht{position:relative;height:calc(29dvh - 44px);background:#f0dcc0;display:none}
 body.anruf .sp .gesicht{display:block}
 .sp video{width:100%;height:100%;object-fit:cover;display:block}
 .sp video.spiegel{transform:scaleX(-1)}
@@ -18,17 +18,18 @@ body.anruf .sp .gesicht{display:block}
 .sp .pkt{font-size:12.5px;white-space:nowrap}.sp .pkt i{font-style:normal}
 .sp.dran{border-color:var(--pink);background:#ffe9f5}
 .sp.weg{opacity:.55}
+.sp.gezeigt b::after{content:' 🎂';font-size:12px}
 #buehne{flex:1;min-height:0;position:relative;overflow:hidden;background:radial-gradient(circle at 50% 35%,#fffaf0,#ffe6c2);touch-action:none}
 #buehne canvas{position:absolute;inset:0;display:block}
 .kamerabild{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 #werkzeug{position:absolute;right:8px;bottom:8px;display:flex;gap:6px;z-index:2}
-#telefonie{position:absolute;left:8px;bottom:8px;display:flex;flex-direction:column;gap:6px;z-index:2}
-#werkzeug button,#telefonie button{background:var(--papier);border:2px solid var(--linie);border-radius:999px;padding:8px 11px;font-size:13px;font-weight:600}
+#telefonie{position:absolute;left:8px;bottom:8px;display:flex;gap:6px;z-index:2}
+#werkzeug button,#telefonie button{background:var(--papier);border:2px solid var(--linie);border-radius:999px;padding:7px 10px;font-size:13px;font-weight:600}
 #raum{border-color:var(--wein)!important}
 #meldungen{position:absolute;left:8px;right:8px;top:6px;display:flex;flex-direction:column;align-items:center;gap:5px;pointer-events:none;z-index:2}
 .meldung{font-size:15px;background:var(--papier);border:2px solid var(--wein);border-radius:12px;padding:5px 14px;font-weight:600;text-align:center;animation:rein .25s}
 @keyframes rein{from{opacity:0;transform:translateY(-8px)}}
-#brett{background:var(--papier);border-top:2px solid var(--linie);padding:8px 10px calc(10px + env(safe-area-inset-bottom));z-index:2;max-height:56dvh;overflow:auto}
+#brett{background:var(--papier);border-top:2px solid var(--linie);padding:8px 10px calc(10px + env(safe-area-inset-bottom));z-index:2;max-height:46dvh;overflow:auto}
 #brett h2{margin:0 0 7px;font-size:16px;text-align:center;line-height:1.25}
 .teil{display:flex;gap:8px;align-items:stretch;margin-bottom:8px}
 .teil .karte{flex:1;min-width:0;padding:0;border:4px solid transparent;border-radius:9px;background:none;line-height:0}
@@ -36,6 +37,7 @@ body.anruf .sp .gesicht{display:block}
 .teil canvas{width:100%;height:auto;border-radius:5px;display:block}
 .drehen{width:62px;border:2px solid var(--linie);border-radius:10px;background:var(--creme);font-size:13px;font-weight:600;padding:0}
 .gross{display:block;width:100%;max-width:480px;margin:2px auto 6px;border:0;border-radius:12px;background:var(--wein);color:#fff;font-weight:700;font-size:18px;padding:12px}
+.knapp{height:40px;margin:0 auto 7px!important;padding:0;display:flex;align-items:center;justify-content:center}
 .gross:disabled{background:#cdb7a8}
 .zweit{background:var(--creme);color:var(--wein);border:2px solid var(--wein)}
 .reihe{display:flex;justify-content:center;flex-wrap:wrap;gap:8px;min-height:44px;margin-bottom:6px}
@@ -52,7 +54,7 @@ svg.w{display:block;width:100%;height:100%}
 .glas.geht{box-shadow:0 0 0 4px var(--pink);animation:puls 1s infinite alternate}
 @keyframes puls{to{box-shadow:0 0 0 2px #ffb4dc}}
 .klein{font-size:13px;text-align:center;margin:6px 0 0}
-#start{position:fixed;inset:0;background:var(--creme);overflow:auto;display:flex;padding:calc(24px + 22dvh) 16px 20px;z-index:5}
+#start{position:fixed;inset:0;background:var(--creme);overflow:auto;display:flex;padding:calc(24px + 29dvh) 16px 20px;z-index:5}
 #start>div{margin:0 auto auto;width:100%;max-width:430px}
 #start h1{font-size:38px;margin:0 0 4px;color:var(--wein);text-align:center;letter-spacing:-.02em}
 #start p{margin:0 0 16px;text-align:center}

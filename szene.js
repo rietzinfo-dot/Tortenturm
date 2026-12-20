@@ -6,7 +6,7 @@ import { BREITE, GOLD, lage, verbindungen } from './regeln.js';
 
 export const TON = ['#9fd0f5', '#f25cb0', '#86d13f', '#6a4cc0', '#f98f2b', '#f2b90f'];
 const TEIG = '#fbe08a', RAND = '#f6bf62';
-const B = 0.24, H = 0.04, T = 0.11, FUSS = 0.075, ABSTAND = 0.31;
+const B = 0.24, H = 0.04, T = 0.11, FUSS = 0.075;
 
 // Malt ein Tortenteil; wird für die Karten unten UND als Oberfläche der 3D-Torte benutzt
 export function maleTeil(cv, teil, symbole) {
@@ -106,19 +106,19 @@ export class Szene {
     if (this.r.xr.isPresenting) return;
     const w = this.buehne.clientWidth || 1, h = this.buehne.clientHeight || 1;
     this.r.setSize(w, h); this.cam.aspect = w / h; this.cam.updateProjectionMatrix();
-    if (this.modus === 'normal') this.schaue(this.fokus);
+    if (this.modus === 'normal') this.schaue(this.fokus, this.ganz);
   }
   leeren() { for (const t of Object.values(this.torten)) { t.teile.forEach(q => q.userData.frei()); this.welt.remove(t.g); } this.torten = {}; }
   // liste: [{id,name,torte,krone}]
   zeige(liste, sofort) {
     const ids = liste.map(p => p.id).join();
     if (ids !== this.ids || liste.some(p => this.torten[p.id] && this.torten[p.id].teile.length > p.torte.length)) { this.leeren(); this.ids = ids; sofort = true; }
-    liste.forEach((p, i) => {
+    let gewachsen = false;
+    liste.forEach(p => {
       let t = this.torten[p.id];
       if (!t) {
         t = this.torten[p.id] = { g: new THREE.Group(), teile: [] };
-        const q = i - (liste.length - 1) / 2;
-        t.g.position.set(q * ABSTAND, 0, Math.abs(q) * .06); t.g.rotation.y = -q * .22;
+        t.g.visible = p.id === this.fokus; // es ist immer nur eine Torte zu sehen
         t.g.add(new THREE.Mesh(new THREE.LatheGeometry(fussProfil, 48), new THREE.MeshStandardMaterial({ color: '#5fc3c9', roughness: .35 })));
         const n = schild(p.name); n.position.set(0, .022, .083); n.rotation.x = -.25; t.g.add(n);
         const sch = new THREE.Mesh(new THREE.CircleGeometry(.13, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: .13, depthWrite: false }));
@@ -127,7 +127,7 @@ export class Szene {
       }
       while (t.teile.length < p.torte.length) {
         const e = t.teile.length, q = baueTeil3D(p.torte[e]), y = FUSS + H * (e + .5);
-        q.position.y = y; t.g.add(q); t.teile.push(q);
+        q.position.y = y; t.g.add(q); t.teile.push(q); if (p.id === this.fokus) gewachsen = true;
         if (!sofort && e > 0) {
           q.position.y = y + .35; this.lauf(.75, k => { q.position.y = y + .35 * (1 - sprung(k)); });
           this.leuchte(t, p.torte.slice(0, e + 1));
@@ -142,6 +142,7 @@ export class Szene {
         this.lauf(1.1, q => { k.position.y = y + .4 * (1 - sprung(q)); });
       }
     });
+    if (gewachsen) this.schaue(this.fokus);
   }
   leuchte(t, torte) {
     for (const v of verbindungen(torte)) for (const { e, s } of v.kette) {
@@ -151,15 +152,16 @@ export class Szene {
     }
   }
   lauf(dauer, f, ende) { f(0); this.anim.push({ t: 0, dauer, f, ende }); }
-  // Kamera auf eine Torte (id) oder alle (null) richten
-  schaue(id) {
-    this.fokus = id; const t = this.torten[id], n = Object.keys(this.torten).length || 1;
-    const hoch = Math.max(3, ...Object.values(t ? { t } : this.torten).map(q => q.teile.length)) * H + FUSS + .04;
-    const breit = t ? B * 1.16 : (n - 1) * ABSTAND + B * 1.2;
-    const v = Math.tan(this.cam.fov * Math.PI / 360), luft = Math.max(.5, 1 - 112 / (this.buehne.clientHeight || 400)), d = Math.max(hoch / 2 / v / luft, breit / 2 / v / this.cam.aspect) + T;
-    const c = t ? t.g.position.clone() : new THREE.Vector3(); c.y = hoch / 2 - .01;
-    const rot = t ? t.g.rotation.y : 0;
-    this.ziel = { c, p: c.clone().add(new THREE.Vector3(Math.sin(rot) * d, d * .16, Math.cos(rot) * d)) };
+  // Zeigt eine Torte. Im Spiel folgt die Kamera den obersten Schichten, ganz = komplette Torte
+  schaue(id, ganz = false) {
+    this.fokus = id; this.ganz = ganz;
+    for (const [k, t] of Object.entries(this.torten)) t.g.visible = k === id;
+    const oben = (this.torten[id]?.teile.length || 1) * H + FUSS + (ganz ? .13 : .012);
+    const hoch = ganz ? oben : Math.min(oben, H * 5 + .012);
+    const luft = Math.max(.5, 1 - 84 / (this.buehne.clientHeight || 400));
+    const v = Math.tan(this.cam.fov * Math.PI / 360), d = Math.max(hoch / 2 / v / luft, B * .56 / v / this.cam.aspect) + T / 2;
+    const c = new THREE.Vector3(0, oben - hoch / 2, 0);
+    this.ziel = { c, p: c.clone().add(new THREE.Vector3(0, d * .13, d)) };
   }
   bild(frame) {
     const dt = Math.min(this.uhr.getDelta(), .05);
@@ -225,7 +227,7 @@ export class Szene {
       .multiply(new THREE.Quaternion(-Math.SQRT1_2, 0, 0, Math.SQRT1_2)).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -o));
     if (this.kameraNeu) {
       this.kameraNeu = false; const v = new THREE.Vector3(0, 0, -1).applyQuaternion(this.cam.quaternion); v.y = 0; v.normalize();
-      this.welt.position.copy(v.multiplyScalar(1.35)); this.welt.position.y = -.5; this.welt.rotation.y = Math.atan2(-this.welt.position.x, -this.welt.position.z);
+      this.welt.position.copy(v.multiplyScalar(.95)); this.welt.position.y = -.3; this.welt.rotation.y = Math.atan2(-this.welt.position.x, -this.welt.position.z);
     }
   }
   beenden() { if (this.modus === 'ar') this.r.xr.getSession()?.end(); else this.zurueck(); }

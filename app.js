@@ -87,7 +87,7 @@ function aktualisieren() {
   $('start').hidden = true; $('start').dataset.h = '';
   const neu = key !== spielKey;
   if (neu) { spielKey = key; gesehen = z.ereignisse.length; fokusKey = ''; auswertung = 0; auswertungLaeuft = false; }
-  if (!szene) { szene = new Szene($('buehne'), $('app')); szene.beiModus = modusGeaendert; window.__szene = szene; }
+  if (!szene) { szene = new Szene($('buehne'), $('app')); szene.fokus = ich; szene.beiModus = modusGeaendert; window.__szene = szene; }
   const fertig = z.phase === 'ende' && auswertung >= 4;
   szene.zeige(z.spieler.map(p => ({ id: p.id, name: name(p.id), torte: p.torte, krone: fertig && sieger().includes(p.id) })), neu);
   for (; gesehen < z.ereignisse.length; gesehen++) melde(z.ereignisse[gesehen]);
@@ -95,13 +95,12 @@ function aktualisieren() {
   const fk = z.phase + z.runde + aktiv;
   if (fk !== fokusKey) {
     const warIch = fokusKey.endsWith(ich); fokusKey = fk; handWahl = 0;
-    // kurz stehen lassen, damit man das Aufleuchten der letzten Torte noch sieht
-    setTimeout(() => szene.schaue(aktiv), neu ? 0 : 1300);
+    if (aktiv === ich || neu) szene.schaue(ich); // zurück zur eigenen Torte
     if (aktiv === ich && !warIch && navigator.userActivation?.hasBeenActive) navigator.vibrate?.(60);
   }
   if (z.phase === 'ende' && !auswertungLaeuft) {
     auswertungLaeuft = true;
-    const t = () => { auswertung++; aktualisieren(); if (auswertung < 4) setTimeout(t, 1700); }; setTimeout(t, 1500);
+    const t = () => { auswertung++; aktualisieren(); if (auswertung < 4) setTimeout(t, 1700); else szene.schaue(szene.fokus, true); }; setTimeout(t, 1500);
   }
   kopf(); brett();
 }
@@ -118,7 +117,6 @@ function melde(e) {
   if (e.typ === 'gelegt') {
     const teile = []; if (e.w.length) teile.push(e.w.length + (e.w.length === 1 ? ' Zuckerwürfel' : ' Zuckerwürfel')); if (e.s) teile.push(e.s + (e.s === 1 ? ' Stern' : ' Sterne'));
     t = teile.length ? `${n} ${v('bekommst', 'bekommt')} ${teile.join(' und ')}` : `Nichts verbunden: Trostwürfel für ${du ? 'dich' : n}`;
-    szene.schaue(e.id);
   } else if (e.typ === 'chip') t = `${n} ${v('bekommst', 'bekommt')} einen ${['Bronze', 'Silber', 'Gold'][e.art]}-Chip`;
   else if (e.typ === 'wurf') t = `${n} ${v('würfelst', 'würfelt')}: ${R.WUERFEL[e.w]}`;
   else if (e.typ === 'runde') t = `Runde ${e.n} von ${R.RUNDEN}`;
@@ -146,14 +144,14 @@ function kopf() {
       const b = document.createElement('button'); b.type = 'button'; b.className = 'sp'; b.dataset.id = id;
       b.innerHTML = '<div class="gesicht"><em></em></div><div class="info"><b></b><span class="pkt"></span></div>';
       if (anruf) b.firstChild.prepend(anruf.element(id));
-      b.onclick = () => { if (z) szene.schaue(id); }; return b;
+      b.onclick = () => { if (z) { szene.schaue(id, z.phase === 'ende'); kopf(); } }; return b;
     }));
   }
   ids.forEach((id, i) => {
     const b = $('oben').children[i], p = z?.spieler[i], on = netz.online(id);
     if (anruf && !b.querySelector('video')) b.firstChild.prepend(anruf.element(id));
     const dran = p && ((z.phase === 'legen' || z.phase === 'gold') ? z.dran === i : z.phase === 'wahl' ? !p.wahl : z.phase === 'aufbau' && p.hand.length > 0);
-    b.classList.toggle('dran', !!dran); b.classList.toggle('weg', !on);
+    b.classList.toggle('dran', !!dran); b.classList.toggle('weg', !on); b.classList.toggle('gezeigt', !!z && szene?.fokus === id);
     b.querySelector('b').textContent = name(id);
     b.querySelector('.pkt').innerHTML = !p ? '' : `★${p.sterne} ` + [0, 1, 2].map(a => { const k = p.chips.filter(q => q.art === a).length; return k ? `<i style="color:${['#a5501f', '#66727c', '#946a00'][a]}">●${k}</i>` : ''; }).join(' ');
     const st = anruf ? anruf.status(id) : 'aus', v = b.querySelector('video');
@@ -196,12 +194,11 @@ function brett() {
   } else if (z.phase === 'wahl') {
     const key = spielKey + z.runde; if (auswahl.key !== key) auswahl = { key, i: p.offen.length === 1 ? 0 : null, d: [0, 0] };
     if (p.wahl) { auswahl.i = p.wahl.i; auswahl.d[p.wahl.i] = p.wahl.d; }
-    h = `<h2>${p.wahl ? `Gewählt. Warte auf ${fehlt(s => !s.wahl)}` : `Runde ${z.runde} von ${R.RUNDEN}: ${p.offen.length > 1 ? 'Wähle ein Tortenteil' : 'Dein letztes Tortenteil'}`}</h2>`;
+    h = !p.wahl && auswahl.i !== null ? '<button type="button" class="gross knapp" id="nehmen">Dieses Teil nehmen</button>' : `<h2 class="knapp">${p.wahl ? `Gewählt. Warte auf ${fehlt(s => !s.wahl)}` : `Runde ${z.runde} von ${R.RUNDEN}: ${p.offen.length > 1 ? 'Wähle ein Tortenteil' : 'Dein letztes Tortenteil'}`}</h2>`;
     p.offen.forEach((t, i) => {
       teile.push({ t, d: auswahl.d[i] });
       h += `<div class="teil"><button type="button" class="karte ${auswahl.i === i ? 'an' : ''}" data-teil="${i}" aria-label="Tortenteil ${i + 1}"><canvas width="690" height="114"></canvas></button>${p.wahl ? '' : `<button type="button" class="drehen" data-dreh="${i}">Drehen</button>`}</div>`;
     });
-    if (!p.wahl) h += `<button type="button" class="gross" id="nehmen" ${auswahl.i === null ? 'disabled' : ''}>Dieses Teil nehmen</button>`;
     h += glaeser(p, false);
   } else if (z.phase === 'ende') h = tabelle();
   else {
@@ -253,15 +250,14 @@ function modusGeaendert() {
   const m = szene.modus, b = document.body;
   if (m === 'normal' && anruf?.raum) anruf.kameraZurueck();
   b.classList.toggle('ar', m === 'ar'); b.classList.toggle('kamera', m === 'kamera');
-  $('raum').hidden = $('alle').hidden = m !== 'normal'; $('raus').hidden = m === 'normal';
+  $('raum').hidden = m !== 'normal'; $('raus').hidden = m === 'normal';
   $('neuhin').hidden = m === 'normal' || (m === 'ar' && !szene.steht);
   $('arhilfe')?.remove();
   if (m === 'ar' && !szene.steht) {
     const d = document.createElement('div'); d.id = 'arhilfe'; d.className = 'meldung';
-    d.textContent = szene.gefunden ? 'Tippe ins Bild, um die Torten hinzustellen' : 'Bewege das Handy langsam über Tisch oder Boden'; $('meldungen').prepend(d);
+    d.textContent = szene.gefunden ? 'Tippe ins Bild, um deine Torte hinzustellen' : 'Bewege das Handy langsam über Tisch oder Boden'; $('meldungen').prepend(d);
   }
 }
-$('alle').onclick = () => szene?.schaue(null);
 $('neuhin').onclick = () => szene.neuHinstellen();
 $('raus').onclick = () => szene.beenden();
 $('raum').onclick = async () => {
