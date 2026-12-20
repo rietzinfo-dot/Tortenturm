@@ -1,0 +1,73 @@
+:root{--creme:#fff3dc;--papier:#fffdf6;--wein:#7a2233;--text:#43201f;--pink:#d93a92;--linie:#ecd3ae}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:var(--creme);color:var(--text);font:16px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;touch-action:manipulation}
+#app{height:100dvh;display:flex;flex-direction:column;user-select:none;-webkit-user-select:none}
+#oben{display:flex;gap:6px;padding:calc(6px + env(safe-area-inset-top)) 8px 6px;z-index:2}
+#oben{position:relative;z-index:6;min-height:56px}
+.sp{flex:1;min-width:0;max-width:33.5%;margin:0 auto;background:var(--papier);border:3px solid var(--linie);border-radius:13px;padding:0;text-align:left;overflow:hidden}
+.sp .gesicht{position:relative;height:clamp(64px,13dvh,120px);background:#f0dcc0;display:none}
+body.anruf .sp .gesicht{display:block}
+.sp video{width:100%;height:100%;object-fit:cover;display:block}
+.sp video.spiegel{transform:scaleX(-1)}
+.sp em{position:absolute;inset:auto 0 4px;text-align:center;font-style:normal;font-size:12px;font-weight:600}
+.sp .info{padding:2px 7px 3px}
+.sp b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;line-height:1.2}
+.sp .pkt{font-size:12.5px;white-space:nowrap}.sp .pkt i{font-style:normal}
+.sp.dran{border-color:var(--pink);background:#ffe9f5}
+.sp.weg{opacity:.55}
+#buehne{flex:1;min-height:0;position:relative;overflow:hidden;background:radial-gradient(circle at 50% 35%,#fffaf0,#ffe6c2);touch-action:none}
+#buehne canvas{position:absolute;inset:0;display:block}
+.kamerabild{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#werkzeug{position:absolute;right:8px;bottom:8px;display:flex;gap:6px;z-index:2}
+#telefonie{position:absolute;left:8px;bottom:8px;display:flex;flex-direction:column;gap:6px;z-index:2}
+#werkzeug button,#telefonie button{background:var(--papier);border:2px solid var(--linie);border-radius:999px;padding:8px 11px;font-size:13px;font-weight:600}
+#raum{border-color:var(--wein)!important}
+#meldungen{position:absolute;left:8px;right:8px;top:6px;display:flex;flex-direction:column;align-items:center;gap:5px;pointer-events:none;z-index:2}
+.meldung{font-size:15px;background:var(--papier);border:2px solid var(--wein);border-radius:12px;padding:5px 14px;font-weight:600;text-align:center;animation:rein .25s}
+@keyframes rein{from{opacity:0;transform:translateY(-8px)}}
+#brett{background:var(--papier);border-top:2px solid var(--linie);padding:8px 10px calc(10px + env(safe-area-inset-bottom));z-index:2;max-height:56dvh;overflow:auto}
+#brett h2{margin:0 0 7px;font-size:16px;text-align:center;line-height:1.25}
+.teil{display:flex;gap:8px;align-items:stretch;margin-bottom:8px}
+.teil .karte{flex:1;min-width:0;padding:0;border:4px solid transparent;border-radius:9px;background:none;line-height:0}
+.teil .karte.an{border-color:var(--wein)}
+.teil canvas{width:100%;height:auto;border-radius:5px;display:block}
+.drehen{width:62px;border:2px solid var(--linie);border-radius:10px;background:var(--creme);font-size:13px;font-weight:600;padding:0}
+.gross{display:block;width:100%;max-width:480px;margin:2px auto 6px;border:0;border-radius:12px;background:var(--wein);color:#fff;font-weight:700;font-size:18px;padding:12px}
+.gross:disabled{background:#cdb7a8}
+.zweit{background:var(--creme);color:var(--wein);border:2px solid var(--wein)}
+.reihe{display:flex;justify-content:center;flex-wrap:wrap;gap:8px;min-height:44px;margin-bottom:6px}
+.zw{width:44px;height:44px;border:0;background:none;padding:5px;border-radius:12px}
+.zw.an{background:#ffd9ee;box-shadow:0 0 0 3px var(--pink)}
+.zw:disabled{opacity:.2}
+svg.w{display:block;width:100%;height:100%}
+.glaeser{display:grid;grid-template-columns:3fr 4fr 5fr 3.2fr;gap:7px;align-items:end;max-width:520px;margin:0 auto}
+.glas{position:relative;border:3px solid #86b9d6;border-top-width:9px;border-top-color:#b9713b;background:#e6f5fc;border-radius:9px 9px 15px 15px;padding:5px 3px 4px;font-size:12px;text-align:center;font-weight:600}
+.glas.tausch{background:#e3f5cf;border-color:#7db843;border-top-color:#d3a83a}
+.glas .in{display:flex;flex-wrap:wrap;justify-content:center;align-content:flex-end;gap:2px;min-height:46px}
+.glas i{width:21px;height:21px;display:block}
+.glas i.leer{border:2px dashed #a9cfe2;border-radius:50%;width:19px;height:19px}
+.glas.geht{box-shadow:0 0 0 4px var(--pink);animation:puls 1s infinite alternate}
+@keyframes puls{to{box-shadow:0 0 0 2px #ffb4dc}}
+.klein{font-size:13px;text-align:center;margin:6px 0 0}
+#start{position:fixed;inset:0;background:var(--creme);overflow:auto;display:flex;padding:calc(24px + 22dvh) 16px 20px;z-index:5}
+#start>div{margin:0 auto auto;width:100%;max-width:430px}
+#start h1{font-size:38px;margin:0 0 4px;color:var(--wein);text-align:center;letter-spacing:-.02em}
+#start p{margin:0 0 16px;text-align:center}
+#start input{width:100%;padding:13px;border:2px solid var(--linie);border-radius:12px;background:#fff;font-size:18px;margin-bottom:10px}
+.leute{list-style:none;margin:0 0 14px;padding:0}
+.leute button{width:100%;display:flex;justify-content:space-between;background:var(--papier);border:2px solid var(--linie);border-radius:12px;padding:12px 14px;margin-bottom:7px;text-align:left}
+.leute .an{border-color:var(--pink);background:#ffe9f5}
+table{width:100%;max-width:500px;margin:0 auto 10px;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{padding:5px 3px;text-align:center;border-bottom:1px solid var(--linie);font-size:15px}
+th:first-child,td:first-child{text-align:left}
+td:last-child{font-weight:800;font-size:18px}
+tr.sieg td{background:#ffe9b0}
+body.ar,body.ar #app,body.ar #buehne{background:transparent}
+body.ar #buehne canvas{visibility:hidden}
+@media (orientation:landscape) and (max-height:520px){
+  #app{display:grid;grid-template:auto 1fr/1fr 1fr}#oben{grid-column:1/3}#brett{max-height:none;border-top:0}
+}
+@media (prefers-reduced-motion:reduce){.glas.geht,.meldung{animation:none}}
