@@ -28,7 +28,12 @@ let anbieten = null, fertigInstalliert = false;
 const alsApp = window.__alsApp || window.top !== window || navigator.standalone || ['standalone', 'fullscreen', 'minimal-ui'].some(m => matchMedia(`(display-mode:${m})`).matches);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {}); // in der Vorschau nicht möglich
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); anbieten = e; appWeg(); });
-addEventListener('appinstalled', () => { anbieten = null; fertigInstalliert = true; appWeg(); });
+addEventListener('appinstalled', installiert);
+let zuUhr = 0;
+function installiert() { // Seite schließt sich von selbst. Lässt der Browser das nicht zu, bleibt nur der Hinweis auf die App stehen
+  anbieten = null; fertigInstalliert = true; clearTimeout(zuUhr); if (!$('weg')) return; appWeg();
+  zuUhr = setTimeout(() => window.close(), 1800);
+}
 const TEILEN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m0 0L8 7m4-4 4 4M7 10H5v11h14V10h-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 function installieren() {
   document.body.classList.remove('ichdran'); $('start').className = 'neon';
@@ -40,7 +45,7 @@ function installieren() {
 function appWeg(getippt) {
   const w = $('weg'); if (!w) return;
   const apfel = /iPhone|iPad|iPod/.test(navigator.userAgent) || ('standalone' in navigator && navigator.maxTouchPoints > 1), handy = apfel || navigator.maxTouchPoints > 0;
-  if (fertigInstalliert) w.innerHTML = '<h2>Tortenturm ist auf deinem Handy!</h2><p>Schließe diese Seite und tippe auf das pinke Bild mit dem Gesicht. Es kann einen Moment dauern, bis es da ist.</p>';
+  if (fertigInstalliert) w.innerHTML = '<h2>Tortenturm ist auf deinem Handy!</h2><p>Geh auf deinen Startbildschirm und tippe auf das pinke Bild mit dem Gesicht.</p>';
   else if (apfel) w.innerHTML = `<h2>Hol dir das Spiel aufs iPhone</h2><ol><li>Tippe auf Teilen ${TEILEN}<small>Nicht zu sehen? Dann zuerst auf ⋯ tippen.</small></li><li>Wähle „Zum Home-Bildschirm“</li><li>Tippe auf „Hinzufügen“</li><li>Öffne das pinke Bild einmal mit Internet</li></ol>`;
   else if (!handy && !anbieten) w.innerHTML = '<h2>Tortenturm ist ein Handyspiel</h2><p>Öffne diesen Link auf deinem Handy.</p>';
   else {
@@ -49,7 +54,7 @@ function appWeg(getippt) {
     $('holen').onclick = async () => {
       if (!anbieten) return appWeg(true);
       const a = anbieten; anbieten = null; a.prompt(); const { outcome } = await a.userChoice;
-      if (outcome === 'accepted') w.innerHTML = '<h2>Wird installiert …</h2><p>Gleich findest du Tortenturm auf deinem Handy: das pinke Bild mit dem Gesicht.</p>'; else appWeg(true);
+      if (outcome === 'accepted') w.innerHTML = '<h2>Wird installiert …</h2><p>Gleich findest du Tortenturm auf deinem Handy: das pinke Bild mit dem Gesicht.</p>', zuUhr = setTimeout(() => { fertigInstalliert = true; appWeg(); }, 25000); else appWeg(true);
     };
   }
 }
