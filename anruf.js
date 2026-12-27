@@ -1,11 +1,12 @@
 // Videoanruf im Spiel: direkte, verschlüsselte Verbindung zwischen den Handys (WebRTC).
 // Die Kontaktaufnahme läuft über dieselben verschlüsselten Nachrichten wie das Spiel.
-const EIS = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
+import { RELAIS } from './relais.js';
+const EIS = [...RELAIS, { urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
 const kennung = () => Math.random().toString(36).slice(2, 10);
 
 export class Anruf {
   constructor(netz, beiNeu) {
-    this.netz = netz; this.beiNeu = beiNeu; this.an = false; this.leitung = {}; this.video = {};
+    this.netz = netz; this.beiNeu = beiNeu; this.an = false; this.leitung = {}; this.video = {}; this.versuche = {}; this.fragen = new Set();
     this.ton = null; this.bild = null; this.stumm = false; this.ohneBild = false; this.raum = false;
     netz.beiSignal = s => this.signal(s).catch(e => console.warn('Anruf', e.message));
     addEventListener('pointerdown', () => { for (const v of Object.values(this.video)) if (v.paused && v.srcObject) v.play().catch(() => {}); });
@@ -29,7 +30,7 @@ export class Anruf {
     return !!s;
   }
   beenden() {
-    this.an = false; this.netz.anruf = null; this.ton?.stop(); this.bild?.stop(); this.ton = this.bild = null;
+    this.an = false; this.versuche = {}; this.netz.anruf = null; this.ton?.stop(); this.bild?.stop(); this.ton = this.bild = null;
     for (const id of Object.keys(this.leitung)) this.trennen(id);
     this.eigenes(); this.netz.senden(); this.beiNeu();
   }
@@ -59,7 +60,7 @@ export class Anruf {
   status(id) {
     if (id === this.netz.ich) return this.an ? (this.bild ? 'bild' : 'ton') : 'aus';
     if (!this.netz.anrufe[id]) return 'aus';
-    return this.leitung[id]?.pc.connectionState === 'connected' ? 'bild' : 'sucht';
+    return this.leitung[id]?.pc.connectionState === 'connected' ? 'bild' : this.versuche[id] > 2 ? 'gesperrt' : 'sucht'; // zwei Versuche gescheitert: ehrlich sagen, im Hintergrund weiter probieren
   }
   pruefen() {
     if (!this.an) return;
@@ -73,11 +74,11 @@ export class Anruf {
     }
   }
   neu(id, sitzung, versuch) {
-    this.trennen(id);
+    this.trennen(id); this.versuche[id] = (this.versuche[id] || 0) + 1;
     const pc = new RTCPeerConnection({ iceServers: EIS });
     const l = this.leitung[id] = { pc, sitzung, versuch, seit: Date.now() }, strom = new MediaStream();
     pc.ontrack = e => { strom.addTrack(e.track); const v = this.element(id); if (v.srcObject !== strom) v.srcObject = strom; v.play().catch(() => {}); };
-    pc.onconnectionstatechange = () => { if (pc.connectionState === 'connected') this.sparen(l); if (pc.connectionState === 'disconnected') l.seit = Date.now(); this.beiNeu(); };
+    pc.onconnectionstatechange = () => { if (pc.connectionState === 'connected') { this.versuche[id] = 0; this.sparen(l); } if (pc.connectionState === 'disconnected') l.seit = Date.now(); this.beiNeu(); };
     return l;
   }
   async sparen(l) { // mobile Daten schonen: höchstens 250 kbit/s Bild je Mitspieler
@@ -85,7 +86,12 @@ export class Anruf {
     p.encodings[0].maxBitrate = 250000; await l.vid.sender.setParameters(p).catch(() => {});
   }
   async fertig(pc) { // alle Verbindungswege sammeln, dann in einer Nachricht schicken
-    if (pc.iceGatheringState !== 'complete') await new Promise(r => { const t = setTimeout(r, 2500); pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); r(); } }); });
+    if (pc.iceGatheringState !== 'complete') await new Promise(r => {
+      let t = setTimeout(r, 2500);
+      pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); r(); } });
+      // Steht der Weg über den Vermittlungsserver, sind die direkten Wege längst dabei: nur noch kurz auf Nachzügler warten
+      pc.addEventListener('icecandidate', e => { if (e.candidate?.type === 'relay') { clearTimeout(t); t = setTimeout(r, 500); } });
+    });
     return pc.localDescription.sdp;
   }
   async rufe(id, sitzung) {
@@ -99,7 +105,7 @@ export class Anruf {
   async signal(s) {
     if (!this.an) return;
     if (s.art === 'frage') {
-      if (this.leitung[s.von]?.versuch === s.versuch) return; // kam über den zweiten Vermittler nochmal
+      if (this.fragen.has(s.versuch)) return; this.fragen.add(s.versuch); // kam über einen langsameren Vermittler nochmal, darf eine neuere Leitung nicht abreißen
       const l = this.neu(s.von, s.sitzung, s.versuch);
       await l.pc.setRemoteDescription({ type: 'offer', sdp: s.sdp });
       [l.aud, l.vid] = l.pc.getTransceivers();

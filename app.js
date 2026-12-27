@@ -6,7 +6,7 @@ import { FIGUREN, Figur, vorladen } from './figuren.js';
 import { spielfeld } from './spielfeld.js';
 import { naechsterZug, teilWert } from './computer.js';
 import { konfetti } from './konfetti.js';
-import { fliege, stuecke, flugzeit, ruhig, FALL, JUBEL } from './flug.js';
+import { fliege, stuecke, flugzeit, ruhig, FALL, JUBEL, sternflug, hopp } from './flug.js';
 import { ton, FANFARE, schalte, istAus, imAnruf, protokoll } from './toene.js';
 
 const $ = id => document.getElementById(id);
@@ -23,21 +23,43 @@ const adresse = h => { try { history.replaceState(null, '', h || location.pathna
 const spielLink = () => location.href.split('#')[0] + '#' + code;
 let buehneUhr = 0;
 // ---------- App auf dem Handy: einmal laden, danach läuft alles ohne Internet ----------
-let anbieten = null; const alsApp = matchMedia('(display-mode:standalone)').matches || navigator.standalone;
+// Allein spielen geht nur in der App. Wer eingeladen ist, spielt sofort im Browser mit. (Eingebettete Vorschau und Tests zählen als App.)
+let anbieten = null, fertigInstalliert = false;
+const alsApp = window.__alsApp || window.top !== window || navigator.standalone || ['standalone', 'fullscreen', 'minimal-ui'].some(m => matchMedia(`(display-mode:${m})`).matches);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {}); // in der Vorschau nicht möglich
-addEventListener('beforeinstallprompt', e => { e.preventDefault(); anbieten = e; appKnopf(); });
-addEventListener('appinstalled', () => { anbieten = null; appKnopf(); });
-function appKnopf() { // iPhones bieten das Installieren nicht selbst an, dort steht der Weg auf dem Knopf
-  const b = $('alsapp'), apfel = 'standalone' in navigator; if (!b) return;
-  b.hidden = alsApp || !(anbieten || apfel);
-  b.onclick = async () => { if (anbieten) { anbieten.prompt(); await anbieten.userChoice; anbieten = null; return appKnopf(); } b.textContent = 'Auf „Teilen“ tippen, dann „Zum Home-Bildschirm“'; };
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); anbieten = e; appWeg(); });
+addEventListener('appinstalled', () => { anbieten = null; fertigInstalliert = true; appWeg(); });
+const TEILEN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m0 0L8 7m4-4 4 4M7 10H5v11h14V10h-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+function installieren() {
+  document.body.classList.remove('ichdran'); $('start').className = 'neon';
+  $('start').innerHTML = `<div class="show"><div class="strahlen"></div><h1>Torten&shy;turm</h1><button type="button" id="papakopf" aria-label="Gesicht wechseln"></button></div>
+    <form class="tafel" id="einbau"><div id="weg" aria-live="polite"></div><a class="recht" href="impressum.html">Impressum und Datenschutz</a></form>`;
+  $('einbau').onsubmit = e => e.preventDefault(); show(); appWeg();
+  navigator.getInstalledRelatedApps?.().then(l => { if (l.length) { fertigInstalliert = true; appWeg(); } }).catch(() => {});
+}
+function appWeg(getippt) {
+  const w = $('weg'); if (!w) return;
+  const apfel = /iPhone|iPad|iPod/.test(navigator.userAgent) || ('standalone' in navigator && navigator.maxTouchPoints > 1), handy = apfel || navigator.maxTouchPoints > 0;
+  if (fertigInstalliert) w.innerHTML = '<h2>Tortenturm ist auf deinem Handy!</h2><p>Schließe diese Seite und tippe auf das pinke Bild mit dem Gesicht. Es kann einen Moment dauern, bis es da ist.</p>';
+  else if (apfel) w.innerHTML = `<h2>Hol dir das Spiel aufs iPhone</h2><ol><li>Tippe auf Teilen ${TEILEN}<small>Nicht zu sehen? Dann zuerst auf ⋯ tippen.</small></li><li>Wähle „Zum Home-Bildschirm“</li><li>Tippe auf „Hinzufügen“</li><li>Öffne das pinke Bild einmal mit Internet</li></ol>`;
+  else if (!handy && !anbieten) w.innerHTML = '<h2>Tortenturm ist ein Handyspiel</h2><p>Öffne diesen Link auf deinem Handy.</p>';
+  else {
+    w.innerHTML = `<h2>Hol dir das Spiel aufs Handy</h2><button type="button" class="gross" id="holen">App installieren</button>${getippt && !anbieten ? '<p>Dein Handy braucht noch einen Moment. Wenn der Knopf wackelt, tippe noch einmal.</p><p>So geht es auch: Tippe oben rechts auf ⋮ und dann auf „App installieren“ oder „Zum Startbildschirm hinzufügen“.</p><p>Schon installiert? Dann tippe auf deinem Handy auf das pinke Bild mit dem Gesicht.</p>' : '<p>Kostenlos. Danach spielst du auch ohne Internet.</p>'}`;
+    $('holen').classList.toggle('bereit', !!anbieten);
+    $('holen').onclick = async () => {
+      if (!anbieten) return appWeg(true);
+      const a = anbieten; anbieten = null; a.prompt(); const { outcome } = await a.userChoice;
+      if (outcome === 'accepted') w.innerHTML = '<h2>Wird installiert …</h2><p>Gleich findest du Tortenturm auf deinem Handy: das pinke Bild mit dem Gesicht.</p>'; else appWeg(true);
+    };
+  }
 }
 function startseite() {
   document.body.classList.remove('ichdran');
-  vorladen();
   const h = location.hash.slice(1);
   code = h.toUpperCase().replace(/[^A-Z0-9]/g, '');
   const alt = code && lies('tt-' + code);
+  if (!alsApp && (!code || alt?.chef)) return installieren(); // ohne Einladung nur mit App
+  vorladen();
   if (alt) return beitreten(alt.name, alt.id, alt.chef, alt);
   const letzter = !code && lies('tt-letztes'), da = letzter && lies('tt-' + letzter), stand = da && lies('tt-stand-' + letzter);
   const n = lies('tt-gegner') || 2;
@@ -47,7 +69,7 @@ function startseite() {
     <input id="name" maxlength="14" autocomplete="off" placeholder="Wie heißt du?" aria-label="Dein Name" required value="${esc(lies('tt-name') || '')}">
     ${code ? '<button class="gross">Mitspielen</button><div class="zwei"><button type="button" data-ant="gleich">Komme gleich</button><button type="button" data-ant="nein">Keine Zeit</button></div><p id="antwort" role="status"></p>' : `<fieldset><legend>Mitspieler</legend>${[1, 2, 3].map(i => `<label><input type="radio" name="gegner" value="${i}" ${i === n ? 'checked' : ''}><span>${i}</span></label>`).join('')}</fieldset>
     <button class="gross">Losspielen</button>
-    ${stand?.start && !stand.fertig ? '<div class="zwei"><button type="button" id="weiter">Weiterspielen</button></div>' : ''}`}<button type="button" id="alsapp" hidden>Als App aufs Handy</button><a class="recht" href="impressum.html">Impressum und Datenschutz</a></form>`; appKnopf();
+    ${stand?.start && !stand.fertig ? '<div class="zwei"><button type="button" id="weiter">Weiterspielen</button></div>' : ''}`}<a class="recht" href="impressum.html">Impressum und Datenschutz</a></form>`;
   show();
   const los = solo => {
     const name = $('name').value.trim(); if (!name) { $('name').focus(); return $('name').reportValidity(); }
@@ -108,9 +130,9 @@ function computerSpielt() {
   clearTimeout(denkt); denkt = 0;
   if (!z || tafel || !netz.doc.spieler[ich]?.chef) return;
   const dran = z.spieler.find(p => netz.doc.spieler[p.id]?.bot && naechsterZug(z, p, 1, () => 0)); if (!dran) return;
-  const ms = rollt || flug ? 300 : z.phase === 'aufbau' ? 250 : !dran.gelegt ? 1300 + Math.random() * 600 : dran.wurf ? 1300 : dran.hand.length ? 420 : 800;
+  const ms = rollt || flug || halt || unterwegs.size ? 300 : z.phase === 'aufbau' ? 250 : !dran.gelegt ? 1300 + Math.random() * 600 : dran.wurf ? 1300 : dran.hand.length ? 420 : 800;
   denkt = setTimeout(() => {
-    if (rollt || flug) return computerSpielt();
+    if (rollt || flug || halt || unterwegs.size) return computerSpielt();
     const s = netz.doc.spieler[dran.id], p = z?.spieler.find(q => q.id === dran.id); if (!p || !s?.bot) return;
     const a = naechsterZug(z, p, FIGUREN[s.fig].schlau); if (a) ziehe(dran.id, a);
   }, ms);
@@ -204,11 +226,11 @@ function aktualisieren() {
   merke('tt-stand-' + code, netz.doc);
   const listen = {};
   for (const id of start.reihe) { const s = spieler[id]; listen[id] = s && s.n === start.n && s.seed === start.seed ? s.log : []; }
-  z = R.nachspielen(start, listen);
+  const alt = z; z = R.nachspielen(start, listen);
   if (z.phase === 'ende' && !netz.doc.fertig) { netz.doc.fertig = true; merke('tt-stand-' + code, netz.doc); } else if (z.phase !== 'ende') netz.doc.fertig = false;
   $('start').hidden = true; $('start').dataset.h = '';
   const neu = key !== spielKey;
-  if (neu) { spielKey = key; gesehen = z.ereignisse.length; fokusKey = ''; flug = null; auswertung = 0; auswertungLaeuft = false; koenige = []; }
+  if (neu) { spielKey = key; gesehen = z.ereignisse.length; fokusKey = ''; flug = null; auswertung = 0; auswertungLaeuft = false; koenige = []; halt = null; unterwegs.clear(); wurfSterne = {}; } else steine(alt);
   if (!szene) { szene = new Szene($('buehne'), $('app')); szene.fokus = ich; const kopfhoehe = () => { const o = $('oben'), h = getComputedStyle(o).position === 'absolute' ? o.offsetHeight : 0; $('app').style.setProperty('--oben', h + 'px'); szene.oben = h; szene.groesse(); }; new ResizeObserver(kopfhoehe).observe($('oben')); kopfhoehe(); szene.beiModus = modusGeaendert; window.__szene = szene; }
   const fertig = z.phase === 'ende' && auswertung >= 4;
   szene.zeige(z.spieler.map(p => ({ id: p.id, name: name(p.id), torte: p.torte, krone: fertig && sieger().includes(p.id) })), neu);
@@ -236,7 +258,7 @@ function ziehe(wer, a) {
 }
 function melde(e) {
   const du = e.id === ich, n = e.id && (du ? 'Du' : name(e.id)), v = (a, b) => du ? a : b;
-  let t = ''; const wort = e.typ === 'gelegt' && lob(e), vorher = wort ? JUBEL : 0; mimik(e); toenen(e, wort); if (e.typ === 'gelegt') { schlange.length = 0; document.querySelectorAll('#meldungen .meldung:not(.hinweis)').forEach(q => q.remove()); fliegen(e, vorher); } // freie Sicht auf das fallende Teil
+  let t = ''; const wort = e.typ === 'gelegt' && lob(e), vorher = wort ? JUBEL : 0; mimik(e); toenen(e, wort); if (e.typ === 'gelegt') { halt = null; schlange.length = 0; document.querySelectorAll('#meldungen .meldung:not(.hinweis)').forEach(q => q.remove()); fliegen(e, vorher); } // freie Sicht auf das fallende Teil
   if (e.sterne) rundenfeld(e);
   if (e.typ === 'wurf') return void wuerfeln(e);
   if (e.typ === 'gelegt') {
@@ -248,7 +270,7 @@ function melde(e) {
   else if (e.typ === 'gold') t = `${n} ${v('hast', 'hat')} ${e.n || 'keine'} goldene${e.n === 1 ? 'n' : ''} Zuckerwürfel auf der Torte`;
   if (!t) return;
   const zeigen = () => { schlange.push(t); if (!meldungLaeuft) naechsteMeldung(); };
-  if (e.typ === 'gelegt') setTimeout(zeigen, flugzeit(e.w.length + e.s, vorher)); else zeigen(); // erst fliegen lassen, dann sagen, was es gab
+  if (e.typ === 'gelegt') setTimeout(zeigen, flugzeit(e.w.length, e.s, vorher)); else zeigen(); // erst fliegen lassen, dann sagen, was es gab
 }
 // immer nur eine Meldung, damit die oberste Tortenschicht frei bleibt
 const schlange = []; let meldungLaeuft = false;
@@ -266,19 +288,62 @@ const SEITE = () => [wuerfelBild(1), wuerfelBild(1) + wuerfelBild(0), wuerfelBil
 const DREH = [[0, 0], [0, -90], [0, 180], [0, 90], [-90, 0], [90, 0]]; // so steht der Würfel, wenn diese Seite vorn liegt
 const wuerfelHtml = () => `<div class="wuerfel">${SEITE().map((q, i) => `<div class="s${i}">${q}</div>`).join('')}</div>`;
 function wuerfeln(e) {
-  rollt++;
+  rollt++; if (e.w === 3 || e.w === 4) wurfSterne[e.id] = (wurfSterne[e.id] || 0) + e.w - 2;
   wurfSchlange = wurfSchlange.then(() => new Promise(fertig => {
     const d = document.createElement('div'); d.className = 'wurf'; d.innerHTML = `<div class="flug">${wuerfelHtml()}</div><p>${e.id === ich ? 'Du würfelst' : esc(name(e.id)) + ' würfelt'} …</p>`; $('buehne').append(d);
     const w = d.querySelector('.wuerfel'), [x, y] = DREH[e.w], schnell = matchMedia('(prefers-reduced-motion:reduce)').matches;
     ton('schuetteln'); if (!schnell) w.animate([{ transform: `rotateX(${x + 900}deg) rotateY(${y - 1080}deg)` }, { transform: `rotateX(${x}deg) rotateY(${y}deg)` }], { duration: 1500, easing: 'cubic-bezier(.15,.7,.25,1)' });
     w.style.transform = `rotateX(${x}deg) rotateY(${y}deg)`;
-    setTimeout(() => { d.querySelector('p').textContent = R.WUERFEL[e.w] + '!'; d.classList.add('liegt'); ton('wurf'); navigator.userActivation?.hasBeenActive && navigator.vibrate?.(40); }, schnell ? 100 : 1500);
+    setTimeout(() => { d.querySelector('p').textContent = R.WUERFEL[e.w] + '!'; d.classList.add('liegt'); ton('wurf'); navigator.userActivation?.hasBeenActive && navigator.vibrate?.(40); if (e.w === 3 || e.w === 4) setTimeout(() => sterneVomWurf(e, d), 500); }, schnell ? 100 : 1500);
     setTimeout(() => { d.remove(); rollt--; if (z) { brett(); computerSpielt(); } fertig(); }, 2700);
   }));
 }
 // ---------- Zuckerwürfel fliegen von der Torte in die Leiste ----------
 let flug = null; // { id, da: gelandete Würfel, sterne: noch unterwegs }
 const spring = b => b?.animate([{ scale: 1 }, { scale: 1.35 }, { scale: 1 }], { duration: 260 });
+const karteVon = id => [...$('oben').children].find(q => q.dataset.id === id);
+const mitteVon = (b, g) => { const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, g: g || r.width }; };
+function plusStern(id, nr) { // angekommen: die Karte zählt sichtbar hoch
+  const k = karteVon(id); if (!k) return; ton('schritt', 5 + nr);
+  k.querySelector('.pkt')?.animate([{ scale: 1 }, { scale: 1.7 }, { scale: 1 }], { duration: 420 });
+  const m = mitteVon(k), d = document.createElement('div'); d.className = 'plus'; d.textContent = '+1 ★'; d.style.left = m.x + 'px'; d.style.top = k.getBoundingClientRect().bottom - 34 + 'px'; $('app').append(d); setTimeout(() => d.remove(), 1100);
+}
+// Auch gewürfelte Sterne fliegen vom Würfel zur Karte
+let wurfSterne = {};
+async function sterneVomWurf(e, d) {
+  const a = mitteVon(d.querySelector('.wuerfel'), 40), key = spielKey;
+  await Promise.all(Array.from({ length: e.w - 2 }, async (_, nr) => {
+    await new Promise(f => setTimeout(f, nr * 420)); if (key !== spielKey || !z) return;
+    await sternflug($('app'), STERN, a, mitteVon(karteVon(e.id)?.querySelector('.pkt') || $('oben'), 26), nr, 'flieger wurfstern'); if (key !== spielKey || !z) return;
+    wurfSterne[e.id]--; kopf(); plusStern(e.id, nr);
+  }));
+}
+// ---------- Steine hüpfen sichtbar in die Gläser, auch beim Tauschen ----------
+let halt = null; const unterwegs = new Set(); // halt: so lange bleibt der Spieler zu sehen, dessen Stein noch hüpft
+function steine(alt) { // vergleicht den alten mit dem neuen Stand; das Bedienfeld zeigt noch den alten
+  const el = $('brett'), p = z.spieler.find(q => q.id === el.dataset.wem), v = alt?.spieler.find(q => q.id === p?.id); if (!p || !v || ruhig() || tafel || flug) return;
+  const g = [...p.glas, p.gruen].findIndex((q, i) => q.length === [...v.glas, v.gruen][i].length + 1), t = v.gruen.length - p.gruen.length === 3, genommen = p.hand.length === v.hand.length + 1 && p.frei < v.frei;
+  const weg = z.phase === 'ende' || (z.phase !== 'aufbau' && (z.spieler[z.dran] !== p || (!p.gelegt && v.gelegt))) || (alt.phase === 'aufbau' && z.phase !== 'aufbau');
+  const key = spielKey, wahl = f => el.querySelector(`[data-nimm="${f}"] svg`), mitte = () => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + 82, g: 34 }; };
+  const halte = (text, ms) => { const h = halt = { id: p.id, text }; setTimeout(() => { if (halt !== h) return; halt = null; if (z && key === spielKey) { kopf(); brett(); computerSpielt(); } }, ms); };
+  if (t) { // drei Steine verschmelzen zu einem neuen
+    const von = [...el.querySelectorAll('[data-g="3"] .in i svg')].slice(0, 3).map(q => mitteVon(q)), ziel = mitte(); if (von.length < 3) return;
+    halte('3 Steine gegen 1 neuen!', 1150); von.forEach((a, i) => setTimeout(() => { ton('plopp', i); hopp($('app'), wuerfelBild(v.gruen[i]), a, ziel, 560, 30); }, i * 130));
+    setTimeout(() => { if (key !== spielKey) return; const d = document.createElement('div'); d.className = 'funke'; d.style.left = ziel.x + 'px'; d.style.top = ziel.y + 'px'; $('app').append(d); ton('schritt', 7); setTimeout(() => d.remove(), 520); }, 790);
+    return;
+  }
+  if (g >= 0) {
+    const f = (g < 3 ? p.glas[g] : p.gruen).at(-1), k = (g < 3 ? p.glas[g] : p.gruen).length - 1, i = v.hand.indexOf(f), a = i >= 0 ? el.querySelector(`.reihe [data-platz="${i}"] svg`) : wahl(f), von = a ? mitteVon(a) : mitte(), platz = `${p.id}-${g}-${k}`;
+    unterwegs.add(platz); if (weg) halte(g < 3 ? `Ab ins ${R.CHIPNAME[g]}-Glas!` : 'Ab ins Tauschglas!', 1000);
+    requestAnimationFrame(async () => { // das neue Bedienfeld steht jetzt
+      const ziel = $('brett').querySelector(`[data-steck="${platz}"]`); if (ziel) await hopp($('app'), wuerfelBild(f), von, mitteVon(ziel)); unterwegs.delete(platz);
+      const da = $('brett').querySelector(`[data-steck="${platz}"]`); da?.classList.remove('kommt'); spring(da);
+    });
+  } else if (genommen) {
+    const a = wahl(p.hand[0]), von = a ? mitteVon(a) : mitte(), platz = p.id + '-hand'; unterwegs.add(platz);
+    requestAnimationFrame(async () => { const ziel = $('brett').querySelector('.reihe [data-platz="0"] svg'); if (ziel) await hopp($('app'), wuerfelBild(p.hand[0]), von, mitteVon(ziel), 380, 34); unterwegs.delete(platz); const da = $('brett').querySelector('.reihe [data-platz="0"]'); da?.classList.remove('kommt'); spring(da); });
+  }
+}
 async function fliegen(e, vorher) {
   const p = z.spieler.find(q => q.id === e.id), alle = z.ereignisse, nr = alle.slice(0, alle.indexOf(e) + 1).filter(q => q.typ === 'gelegt' && q.id === e.id).length;
   const l = stuecke(p.torte.slice(0, nr + 1)), f = flug = { id: e.id, da: 0, sterne: e.s }, karte = () => [...$('oben').children].find(q => q.dataset.id === e.id);
@@ -289,7 +354,7 @@ async function fliegen(e, vorher) {
     gilt: () => flug === f && !!z, bild: q => q === 's' ? STERN : wuerfelBild(q), von: q => szene.stelle(e.id, q.platz),
     nach: q => { const b = q.f !== 's' && $('brett').querySelector(`.reihe [data-platz="${q.nr}"] svg`); return b ? mitte(b) : mitte(karte()?.querySelector('.pkt') || $('oben'), 26); },
     gelandet: q => {
-      if (q.f === 's') { f.sterne--; kopf(); spring(karte()?.querySelector('.pkt')); ton('schritt', 5 + q.nr); return; }
+      if (q.f === 's') { f.sterne--; kopf(); plusStern(e.id, q.nr); return; }
       f.da++; const b = $('brett').querySelector(`.reihe [data-platz="${q.nr}"]`); b?.classList.remove('kommt'); spring(b); ton('plopp', q.nr);
     }
   });
@@ -310,7 +375,7 @@ function zeigeFeld(start, stufen, wie) {
 }
 function rundenfeld(e) { // vorher = Stand nach der letzten Runde
   const alle = z.ereignisse.filter(q => q.sterne), vor = alle[alle.indexOf(e) - 1]?.sterne || z.spieler.map(() => 0);
-  zeigeFeld(alsZiel(vor), [{ titel: `Runde ${e.typ === 'runde' ? e.n - 1 : R.RUNDEN} geschafft!`, ziel: alsZiel(e.sterne) }], { schluss: () => { if (e.n === R.RUNDEN) ton('finale'); } });
+  zeigeFeld(alsZiel(vor), [{ titel: `Runde ${e.typ === 'runde' ? e.n - 1 : R.RUNDEN} geschafft! Jeder Stern ist ein Feld.`, ziel: alsZiel(e.sterne) }], { schluss: () => { if (e.n === R.RUNDEN) ton('finale'); } });
 }
 let koenige = []; // wer am Ende die Krone trägt
 function endwertung() {
@@ -370,11 +435,11 @@ function kopf() {
     const dran = p && ((z.phase === 'legen' || z.phase === 'gold') ? z.dran === i : z.phase === 'aufbau' && p.hand.length > 0);
     b.classList.toggle('dran', !!dran); b.classList.toggle('weg', !on); b.classList.toggle('koenig', !!z && koenige.includes(id)); b.classList.toggle('gezeigt', !!z && szene?.fokus === id);
     b.querySelector('b').textContent = name(id);
-    b.querySelector('.pkt').innerHTML = !p ? '' : `★${p.sterne - (flug?.id === id ? flug.sterne : 0)} ` + [0, 1, 2].map(a => { const k = p.chips.filter(q => q.art === a).length; return k ? `<i style="color:${['#a5501f', '#66727c', '#946a00'][a]}">●${k}</i>` : ''; }).join(' ');
+    b.querySelector('.pkt').innerHTML = !p ? '' : `★${p.sterne - (flug?.id === id ? flug.sterne : 0) - (wurfSterne[id] || 0)} ` + [0, 1, 2].map(a => { const k = p.chips.filter(q => q.art === a).length; return k ? `<i style="color:${['#a5501f', '#66727c', '#946a00'][a]}">●${k}</i>` : ''; }).join(' ');
     if (bot) { b.querySelector('em').textContent = ''; const f = figuren[id]; f.ruhe(z?.phase === 'ende' && auswertung >= 4 ? (sieger().includes(id) ? 'jubel' : 'traurig') : dran ? 'denkt' : 'normal'); return; }
     b.querySelector('video')?.classList.toggle('leer', !b.querySelector('video').videoWidth);
     const st = anruf ? anruf.status(id) : 'aus', v = b.querySelector('video');
-    b.querySelector('em').textContent = !on ? 'offline' : st === 'sucht' ? 'verbindet …' : st === 'ton' ? 'nur Ton' : st === 'aus' ? (menschen > 1 ? 'kein Video' : '') : v && !v.videoWidth ? 'nur Ton' : '';
+    b.querySelector('em').textContent = !on ? 'offline' : st === 'sucht' ? 'verbindet …' : st === 'gesperrt' ? 'Netz sperrt Video' : st === 'ton' ? 'nur Ton' : st === 'aus' ? (menschen > 1 ? 'kein Video' : '') : v && !v.videoWidth ? 'nur Ton' : '';
   });
   const chef = !!netz.doc.spieler[ich]?.chef, bots = ids.some(id => netz.doc.spieler[id]?.bot);
   document.body.classList.toggle('anruf', !!anruf?.an || bots); imAnruf(!!anruf?.an && menschen > 1);
@@ -400,17 +465,19 @@ rufKnopf.onclick = e => { e.stopPropagation(); eingeladen(); };
 $('heim').onclick = () => { dialog('<h2>Zurück zum Start?</h2><p>Dein Spiel bleibt gespeichert. Mit „Weiterspielen“ geht es dort weiter.</p><button type="button" class="gross" id="ja">Zum Start</button><button type="button" class="leise" id="zu">Hier bleiben</button>'); $('zu').onclick = schliessen; $('ja').onclick = heim; };
 function heim() { adresse(''); location.reload(); }
 $('telefon').onclick = () => { if (anruf?.an) anruf.beenden(); else if (anruf) anrufen(); };
+const stein = (p, g, k, f) => { const s = `${p.id}-${g}-${k}`; return `<i data-steck="${s}" class="${unterwegs.has(s) ? 'kommt' : ''}">${wuerfelBild(f)}</i>`; };
 function glaeser(p, meins) {
+  $('brett').dataset.wem = p.id;
   const f = p.hand[handWahl];
   const legbar = g => meins && f !== undefined && !p.trost && (z.phase === 'aufbau' ? !p.glas[g]?.length && g < 3 : g < 3 ? R.passt(p, g, f) : f !== R.GOLD && !R.passtBlau(p, f));
   const ruhe = meins && p.gelegt && !p.frei && !p.trost && !p.wurf && (!p.hand.length || (z.phase === 'gold' && p.hand.every(q => q === R.GOLD)));
   let h = '<div class="glaeser">';
   for (let g = 0; g < 3; g++) {
     const leer = ruhe && R.voll(p, g);
-    h += `<button type="button" class="glas ${legbar(g) || leer ? 'geht' : ''}" data-g="${g}" ${leer ? 'data-leer' : ''}><div class="in">${p.glas[g].map(q => `<i>${wuerfelBild(q)}</i>`).join('')}${'<i class="leer"></i>'.repeat(R.PLATZ[g] - p.glas[g].length)}</div>${leer ? 'Leeren!' : R.CHIPNAME[g] + '<br>' + ['1–2', '2–3', '2–4'][g]}</button>`;
+    h += `<button type="button" class="glas ${legbar(g) || leer ? 'geht' : ''}" data-g="${g}" ${leer ? 'data-leer' : ''}><div class="in">${p.glas[g].map((q, k) => stein(p, g, k, q)).join('')}${'<i class="leer"></i>'.repeat(R.PLATZ[g] - p.glas[g].length)}</div>${leer ? 'Leeren!' : R.CHIPNAME[g] + '<br>' + ['1–2', '2–3', '2–4'][g]}</button>`;
   }
   const tausch = ruhe && p.gruen.length >= 3 && [0, 1, 2].some(g => !R.voll(p, g));
-  h += `<button type="button" class="glas tausch ${legbar(3) || tausch ? 'geht' : ''}" data-g="3" ${tausch ? 'data-tausch' : ''}><div class="in">${p.gruen.map(q => `<i>${wuerfelBild(q)}</i>`).join('')}</div>${tausch ? 'Tauschen!' : legbar(3) ? 'Hier<br>hinein!' : '3 gegen 1<br>tauschen'}</button></div>`;
+  h += `<button type="button" class="glas tausch ${legbar(3) || tausch ? 'geht' : ''}" data-g="3" ${tausch ? 'data-tausch' : ''}><div class="in">${p.gruen.map((q, k) => stein(p, 3, k, q)).join('')}</div>${tausch ? 'Tauschen!' : legbar(3) ? 'Hier<br>hinein!' : '3 gegen 1<br>tauschen'}</button></div>`;
   return h;
 }
 const farbwahl = (p, blau) => '<div class="reihe">' + R.FARBEN.map((n, f) => `<button type="button" class="zw" data-nimm="${f}" aria-label="${n}" ${blau && !R.passtBlau(p, f) ? 'disabled' : ''}>${wuerfelBild(f)}</button>`).join('') + '</div>';
@@ -465,12 +532,14 @@ function brett() {
   document.body.classList.toggle('ichdran', !tafel && (z.phase === 'legen' || z.phase === 'gold') && z.spieler[z.dran] === p && (!flug || flug.id === ich));
   let h = '', teile = [];
   if (rollt && z.spieler[z.dran]?.id === ich && z.phase !== 'ende') { el.innerHTML = '<h2>Der Würfel rollt …</h2>' + glaeser(p, false); return; }
-  const kommt = (q, i) => flug?.id === q.id && i >= flug.da ? 'kommt' : ''; // noch in der Luft
+  const kommt = (q, i) => (flug?.id === q.id && i >= flug.da) || (i === 0 && unterwegs.has(q.id + '-hand')) ? 'kommt' : ''; // noch in der Luft
+  const noch = halt && z.spieler.find(q => q.id === halt.id);
+  if (noch) { el.innerHTML = `<h2>${halt.text}</h2><div class="reihe"></div>` + glaeser(noch, false); muenzen(p); return; }
   const handReihe = () => '<div class="reihe">' + p.hand.map((f, i) => `<button type="button" class="zw ${i === handWahl && !flug ? 'an' : ''} ${kommt(p, i)}" data-platz="${i}" data-hand="${i}">${wuerfelBild(f)}</button>`).join('') + '</div>';
   if (handWahl >= p.hand.length) handWahl = 0;
   const fehlt = q => z.spieler.filter(q).map(s => esc(name(s.id))).join(' und ');
   if (z.phase === 'aufbau') {
-    h = p.hand.length ? '<h2>Lege in jedes blaue Glas einen Zuckerwürfel</h2>' + handReihe() : `<h2>Warte auf ${fehlt(s => s.hand.length)}</h2>`;
+    h = p.hand.length ? '<h2>Lege in jedes leuchtende Glas einen Zuckerwürfel</h2>' + handReihe() : `<h2>Warte auf ${fehlt(s => s.hand.length)}</h2>`;
     h += glaeser(p, true);
   } else if (z.phase === 'legen' && z.spieler[z.dran] === p && !p.gelegt) {
     const key = spielKey + z.runde; if (auswahl.key !== key) auswahl = { key, i: null, d: [0, 0] };
@@ -490,8 +559,8 @@ function brett() {
     else if (p.wurf) h = `<h2>Goldglas voll! Du darfst würfeln.</h2><button type="button" id="wuerfeln" aria-label="Würfeln"><span>${wuerfelHtml()}</span>Tippe auf den Würfel!</button>` + glaeser(p, false);
     else if (p.trost) h = '<h2>Nichts verbunden. Nimm dir einen Trostwürfel fürs grüne Glas.</h2>' + farbwahl(p, false) + glaeser(p, false);
     else if (p.frei && !p.hand.some(f => f !== R.GOLD)) h = `<h2>Such dir ${p.frei === 2 ? 'zwei Farben' : 'eine Farbe'} aus</h2>` + farbwahl(p, p.nurBlau) + glaeser(p, false);
-    else if (p.hand.length) h = `<h2>${p.hand[handWahl] === R.GOLD && [0, 1, 2].every(g => R.voll(p, g)) ? 'Leere zuerst ein volles Glas' : p.hand[handWahl] !== R.GOLD && !R.passtBlau(p, p.hand[handWahl]) ? `${R.FARBEN[p.hand[handWahl]]} passt in kein blaues Glas mehr. Leg den Stein ins grüne Tauschglas!` : 'Lege deine Zuckerwürfel in die Gläser'}</h2>` + handReihe() + glaeser(p, true);
-    else h = `<h2>${[0, 1, 2].some(g => R.voll(p, g)) ? 'Ein Glas ist voll. Tippe es an!' : 'Drei Steine im grünen Glas: Tippe es an und tausche sie gegen einen neuen!'}</h2>` + glaeser(p, true);
+    else if (p.hand.length) h = `<h2>${p.hand[handWahl] === R.GOLD && [0, 1, 2].every(g => R.voll(p, g)) ? 'Leere zuerst ein volles Glas' : p.hand[handWahl] !== R.GOLD && !R.passtBlau(p, p.hand[handWahl]) ? `${R.FARBEN[p.hand[handWahl]]} passt in kein blaues Glas mehr. Leg den Stein ins leuchtende Tauschglas!` : 'Tippe auf ein leuchtendes Glas'}</h2>` + handReihe() + glaeser(p, true);
+    else h = `<h2>${[0, 1, 2].some(g => R.voll(p, g)) ? 'Ein Glas ist voll. Tippe es an!' : 'Drei Steine im Tauschglas: Tippe es an und tausche sie gegen einen neuen!'}</h2>` + glaeser(p, true);
   }
   el.innerHTML = h; muenzen(p);
   // Wer dran ist, sieht gelb und leicht wackelnd, was zu tun ist

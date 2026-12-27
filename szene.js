@@ -10,7 +10,7 @@ const B = 0.24, H = 0.04, T = 0.11, FUSS = 0.075;
 
 // Malt ein Tortenteil; wird für die Karten unten UND als Oberfläche der 3D-Torte benutzt
 export function maleTeil(cv, teil, symbole) {
-  const c = cv.getContext('2d'), w = cv.width, h = cv.height, u = w / BREITE;
+  const c = cv.getContext('2d', { willReadFrequently: true }), w = cv.width, h = cv.height, u = w / BREITE; // im normalen Speicher: den Grafikspeicher leert das Handy, wenn das Spiel im Hintergrund ist
   c.fillStyle = TEIG; c.fillRect(0, 0, w, h);
   c.fillStyle = RAND; c.fillRect(0, 0, u * 2.4, h); c.fillRect(w - u * 2.4, 0, u * 2.4, h);
   for (const s of teil.streifen) {
@@ -66,15 +66,20 @@ function baueTeil3D(e) {
     l.forEach((a, i) => setze(a === 's' ? geoStern : geoWuerfel, a === 's' ? matStern : matWuerfel[s.f], weltX(s.x + s.b / 2), H / 2 - H * (i + 1) / (l.length + 1)));
   }
   for (const x of teil.gold) setze(geoWuerfel, matWuerfel[GOLD], weltX(x), 0);
+  g.userData.frisch = () => { maleTeil(cv, teil, false); tex.needsUpdate = hinten.needsUpdate = true; };
   g.userData.frei = () => { k.geometry.dispose(); k.material.forEach(q => q.dispose()); tex.dispose(); hinten.dispose(); };
   return g;
 }
 function schild(text) {
-  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 112; const c = cv.getContext('2d');
-  c.fillStyle = '#fffdf6'; c.strokeStyle = '#8b2f3c'; c.lineWidth = 8; c.beginPath(); c.roundRect(6, 6, 500, 100, 46); c.fill(); c.stroke();
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 112; const c = cv.getContext('2d', { willReadFrequently: true });
+  const male = () => {
+  c.clearRect(0, 0, 512, 112); c.fillStyle = '#fffdf6'; c.strokeStyle = '#8b2f3c'; c.lineWidth = 8; c.beginPath(); c.roundRect(6, 6, 500, 100, 46); c.fill(); c.stroke();
   c.fillStyle = '#6d1f2c'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = '700 62px system-ui, sans-serif'; c.fillText(text, 256, 60, 450);
+  };
+  male();
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
-  return new THREE.Mesh(new THREE.PlaneGeometry(.16, .035), new THREE.MeshBasicMaterial({ map: t, transparent: true }));
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(.16, .035), new THREE.MeshBasicMaterial({ map: t, transparent: true }));
+  m.userData.frisch = () => { male(); t.needsUpdate = true; }; return m;
 }
 // Goldene Krone mit bunten Kugeln, Unterkante bei y = 0
 function krone3D() {
@@ -115,6 +120,9 @@ export class Szene {
     this.uhr = new THREE.Clock(); this.anim = [];
     new ResizeObserver(() => this.groesse()).observe(buehne); this.groesse();
     r.setAnimationLoop((t, f) => this.bild(f));
+    // Zurück aus WhatsApp oder nach einem Grafik-Aussetzer: alle gemalten Bilder neu auftragen, sonst werden Schichten schwarz
+    r.domElement.addEventListener('webglcontextrestored', () => this.auffrischen());
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) this.auffrischen(); }); addEventListener('pageshow', () => this.auffrischen());
     this.gesten();
   }
   groesse() {
@@ -126,6 +134,7 @@ export class Szene {
     if (this.modus === 'normal') this.schaue(this.fokus, this.ganz);
     this.r.render(this.s, this.cam); // sofort neu zeichnen, sonst ist die Torte beim Größenwechsel kurz weg
   }
+  auffrischen() { for (const t of Object.values(this.torten)) { t.teile.forEach(q => q.userData.frisch()); t.schild?.userData.frisch(); } }
   leeren() { for (const t of Object.values(this.torten)) { t.teile.forEach(q => q.userData.frei()); this.welt.remove(t.g); } this.torten = {}; }
   // liste: [{id,name,torte,krone}]
   zeige(liste, sofort) {
