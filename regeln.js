@@ -109,7 +109,7 @@ export function neuesSpiel(start) {
       return {
         id, torte: [{ t: st[i], d: 0, start: true }], offen: t.slice(0, 2), stapel: t.slice(2),
         glas: [[], [], []], gruen: [], hand: STARTTEILE[st[i]].start.slice(),
-        frei: 0, nurBlau: false, trost: false, wurf: false, gelegt: false, wahl: null, sterne: 0, chips: []
+        frei: 0, nurBlau: false, trost: false, wurf: false, gelegt: false, sterne: 0, chips: []
       };
     })
   };
@@ -131,11 +131,7 @@ function weiter(z) {
   for (;;) {
     if (z.phase === 'aufbau') {
       if (z.spieler.some(p => p.hand.length)) return;
-      z.phase = 'wahl';
-    }
-    if (z.phase === 'wahl') {
-      if (z.spieler.some(p => !p.wahl)) return;
-      z.phase = 'legen'; z.dran = 0;
+      z.phase = 'legen'; z.dran = 0; // reihum: aussuchen, auflegen, Würfel einsammeln, dann der Nächste
       return;
     }
     if (z.phase === 'ende') return;
@@ -145,7 +141,7 @@ function weiter(z) {
     if (z.dran < z.spieler.length) { if (z.phase === 'gold') goldNehmen(z); continue; }
     if (z.phase === 'gold') { z.phase = 'ende'; z.ereignisse.push({ typ: 'ende' }); return; }
     if (z.runde === RUNDEN) {
-      z.phase = 'gold'; z.dran = 0; z.ereignisse.push({ typ: 'goldphase' }); goldNehmen(z); continue;
+      z.phase = 'gold'; z.dran = 0; z.ereignisse.push({ typ: 'goldphase', sterne: z.spieler.map(q => q.sterne) }); goldNehmen(z); continue;
     }
     // Übriges Teil nach links weitergeben, dann nachziehen
     const rest = z.spieler.map(q => q.offen[0]);
@@ -153,10 +149,10 @@ function weiter(z) {
     z.spieler.forEach((q, i) => {
       q.offen = [rest[(i + n - 1) % n]];
       if (q.stapel.length) q.offen.push(q.stapel.shift());
-      q.wahl = null; q.gelegt = false;
+      q.gelegt = false;
     });
-    z.runde++; z.dran = 0; z.phase = 'wahl';
-    z.ereignisse.push({ typ: 'runde', n: z.runde });
+    z.runde++; z.dran = 0;
+    z.ereignisse.push({ typ: 'runde', n: z.runde, sterne: z.spieler.map(q => q.sterne) });
   }
 }
 function goldNehmen(z) {
@@ -179,15 +175,11 @@ function schritt(z, p, a) {
     if (a.a !== 'rein' || i < 0 || !(a.g >= 0 && a.g < 3) || p.glas[a.g].length) return false;
     p.hand.splice(i, 1); p.glas[a.g].push(a.f); return true;
   }
-  if (a.a === 'wahl') {
-    if (z.phase !== 'wahl' || p.wahl || !(a.i >= 0 && a.i < p.offen.length)) return false;
-    p.wahl = { i: a.i, d: a.d ? 1 : 0 }; return true;
-  }
   if (!istDran(z, p)) return false;
-  if (a.a === 'legen') {
-    if (p.gelegt) return false;
-    const t = p.offen.splice(p.wahl.i, 1)[0];
-    p.torte.push({ t, d: p.wahl.d }); p.gelegt = true;
+  if (a.a === 'wahl') { // Teil aussuchen und gleich auf die Torte legen
+    if (p.gelegt || !(a.i >= 0 && a.i < p.offen.length)) return false;
+    const t = p.offen.splice(a.i, 1)[0];
+    p.torte.push({ t, d: a.d ? 1 : 0 }); p.gelegt = true;
     const v = verbindungen(p.torte);
     let sterne = 0;
     for (const k of v) { for (let i = 0; i < k.w; i++) p.hand.push(k.f); sterne += k.s; }

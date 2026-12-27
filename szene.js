@@ -76,6 +76,21 @@ function schild(text) {
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
   return new THREE.Mesh(new THREE.PlaneGeometry(.16, .035), new THREE.MeshBasicMaterial({ map: t, transparent: true }));
 }
+// Goldene Krone mit bunten Kugeln, Unterkante bei y = 0
+function krone3D() {
+  const g = new THREE.Group(), gold = new THREE.MeshStandardMaterial({ color: '#ffc61a', roughness: .3, metalness: .15, side: THREE.DoubleSide, emissive: '#a86a00', emissiveIntensity: .35 }), N = 8, r = .046;
+  const reif = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.06, r, .03, 40, 1, true), gold); reif.position.y = .015; g.add(reif);
+  const samt = new THREE.Mesh(new THREE.SphereGeometry(r * .94, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#ff0080', roughness: .8 })); samt.position.y = .012; samt.scale.y = .7; g.add(samt);
+  const zacke = new THREE.ConeGeometry(.0185, .036, 4), kugel = new THREE.SphereGeometry(.0068, 14, 10), stein = new THREE.SphereGeometry(.0058, 12, 8);
+  const bunt = ['#ff0080', '#22c55e', '#29a8ff', '#8a4dff'].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: .25 }));
+  for (let i = 0; i < N; i++) {
+    const w = i / N * Math.PI * 2, x = Math.sin(w) * r * 1.05, z = Math.cos(w) * r * 1.05;
+    const q = new THREE.Mesh(zacke, gold); q.position.set(x, .046, z); q.rotation.y = w; q.scale.z = .4; g.add(q);
+    const k = new THREE.Mesh(kugel, bunt[i % 4]); k.position.set(x, .067, z); g.add(k);
+    const e = new THREE.Mesh(stein, bunt[(i + 2) % 4]); e.position.set(x * 1.01, .015, z * 1.01); g.add(e);
+  }
+  return g;
+}
 const fussProfil = [[0, 0], [.075, 0], [.078, .006], [.04, .014], [.026, .03], [.026, .045], [.05, .058], [.15, .062], [.155, .07], [.15, .075], [0, .075]].map(p => new THREE.Vector2(...p));
 
 export class Szene {
@@ -107,6 +122,7 @@ export class Szene {
     const w = this.buehne.clientWidth || 1, h = this.buehne.clientHeight || 1;
     this.r.setSize(w, h); this.cam.aspect = w / h; this.cam.updateProjectionMatrix();
     if (this.modus === 'normal') this.schaue(this.fokus, this.ganz);
+    this.r.render(this.s, this.cam); // sofort neu zeichnen, sonst ist die Torte beim Größenwechsel kurz weg
   }
   leeren() { for (const t of Object.values(this.torten)) { t.teile.forEach(q => q.userData.frei()); this.welt.remove(t.g); } this.torten = {}; }
   // liste: [{id,name,torte,krone}]
@@ -120,10 +136,14 @@ export class Szene {
         t = this.torten[p.id] = { g: new THREE.Group(), teile: [] };
         t.g.visible = p.id === this.fokus; // es ist immer nur eine Torte zu sehen
         t.g.add(new THREE.Mesh(new THREE.LatheGeometry(fussProfil, 48), new THREE.MeshStandardMaterial({ color: '#5fc3c9', roughness: .35 })));
-        const n = schild(p.name); n.position.set(0, .022, .083); n.rotation.x = -.25; t.g.add(n);
+        
         const sch = new THREE.Mesh(new THREE.CircleGeometry(.13, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: .13, depthWrite: false }));
         sch.position.y = .001; t.g.add(sch);
         this.welt.add(t.g);
+      }
+      if (t.name !== p.name) { // auch, wenn jemand die Torte übernimmt
+        if (t.schild) { t.g.remove(t.schild); t.schild.geometry.dispose(); t.schild.material.map.dispose(); t.schild.material.dispose(); }
+        const n = t.schild = schild(p.name); n.position.set(0, .022, .083); n.rotation.x = -.25; t.g.add(n); t.name = p.name;
       }
       while (t.teile.length < p.torte.length) {
         const e = t.teile.length, q = baueTeil3D(p.torte[e]), y = FUSS + H * (e + .5);
@@ -137,12 +157,19 @@ export class Szene {
         const k = t.krone = new THREE.Group();
         const sockel = new THREE.Mesh(new RoundedBoxGeometry(B, .014, T, 2, .006), matSahne); k.add(sockel);
         for (let j = 0; j < 7; j++) { const b = new THREE.Mesh(new THREE.SphereGeometry(.012, 14, 10), matSahne); b.position.set((j - 3) * .034, .012, .03); k.add(b); const b2 = b.clone(); b2.position.z = -.03; k.add(b2); }
-        const st = new THREE.Mesh(geoStern, matStern); st.scale.setScalar(5); st.position.y = .06; k.add(st); t.stern = st;
+        const st = krone3D(); st.position.y = .016; k.add(st); t.stern = st;
         const y = FUSS + H * p.torte.length + .007; t.g.add(k);
         this.lauf(1.1, q => { k.position.y = y + .4 * (1 - sprung(q)); });
       }
     });
     if (gewachsen) this.schaue(this.fokus);
+  }
+  // Krone für die Siegertorte der Runde: fällt von oben auf die Torte, an = false nimmt sie wieder ab
+  kroene(id, an) {
+    const t = this.torten[id]; if (!t) return;
+    if (t.rund) { t.g.remove(t.rund); t.rund.traverse(q => { q.geometry?.dispose(); q.material?.dispose(); }); t.rund = null; }
+    if (!an) return; const k = t.rund = krone3D(), y = FUSS + H * t.teile.length + .001; t.g.add(k);
+    this.lauf(1.1, q => { k.position.y = y + .4 * (1 - sprung(q)); });
   }
   leuchte(t, torte) {
     for (const v of verbindungen(torte)) for (const { e, s } of v.kette) {
@@ -166,7 +193,7 @@ export class Szene {
   bild(frame) {
     const dt = Math.min(this.uhr.getDelta(), .05);
     for (const a of this.anim.slice()) { a.t += dt / a.dauer; a.f(Math.min(a.t, 1)); if (a.t >= 1) { this.anim.splice(this.anim.indexOf(a), 1); a.ende?.(); } }
-    for (const t of Object.values(this.torten)) if (t.stern) t.stern.rotation.y += dt * 1.6;
+    for (const t of Object.values(this.torten)) { if (t.stern) t.stern.rotation.y += dt * 1.1; if (t.rund) t.rund.rotation.y += dt * 1.1; }
     if (this.modus === 'normal') {
       if (this.ziel) {
         const k = 1 - Math.exp(-dt * 5); this.orbit.target.lerp(this.ziel.c, k); this.cam.position.lerp(this.ziel.p, k);
@@ -203,7 +230,9 @@ export class Szene {
   async starteKamera() {
     const D = window.DeviceOrientationEvent;
     if (D?.requestPermission) { try { await D.requestPermission(); } catch { /* ohne Bewegung weiter */ } }
-    this.strom = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+    const hole = () => navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+    // Manche Handys geben die Kamera erst nach einem Moment wieder frei: dann noch einmal versuchen
+    this.strom = await hole().catch(async f => { if (!['NotReadableError', 'AbortError'].includes(f.name)) throw f; await new Promise(r => setTimeout(r, 900)); return hole(); });
     const v = this.video = document.createElement('video'); Object.assign(v, { srcObject: this.strom, playsInline: true, muted: true, autoplay: true }); v.className = 'kamerabild';
     this.buehne.prepend(v); v.play().catch(() => {});
     this.modus = 'kamera'; this.orbit.enabled = false; this.tisch.visible = false; this.kameraNeu = true; this.lage = { alpha: 0, beta: 75, gamma: 0 };

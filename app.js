@@ -2,48 +2,167 @@ import * as R from './regeln.js';
 import { Netz, neuerCode } from './netz.js';
 import { Anruf } from './anruf.js';
 import { Szene, maleTeil, TON } from './szene.js';
+import { FIGUREN, Figur, vorladen } from './figuren.js';
+import { spielfeld } from './spielfeld.js';
+import { naechsterZug, teilWert } from './computer.js';
+import { konfetti } from './konfetti.js';
+import { ton, schalte, istAus, imAnruf, protokoll } from './toene.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
-const lies = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
-const merke = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* privates Fenster */ } };
+const ort = k => k.replace(/^tt-(?!name|gegner)/, 't3-'); // t3: neue Zugfolge, alte Spielstände passen nicht mehr dazu
+const lies = k => { try { return JSON.parse(localStorage.getItem(ort(k))); } catch { return null; } };
+const merke = (k, v) => { try { localStorage.setItem(ort(k), JSON.stringify(v)); } catch { /* privates Fenster */ } };
 
 let netz, szene, anruf, ich, code, z = null, spielKey = '', gesehen = 0, fokusKey = '';
 let auswahl = { key: '', i: null, d: [0, 0] }, handWahl = 0, ersterEsser = null, auswertung = 0, auswertungLaeuft = false;
 
 // ---------- Einstieg ----------
-function startseite() {
-  code = location.hash.slice(1).toUpperCase().replace(/[^A-Z0-9]/g, '');
-  const alt = code && lies('tt-' + code);
-  if (alt) return beitreten(alt.name, alt.id, alt.chef);
-  $('start').innerHTML = `<div><h1>Tortenturm</h1><p>${code ? 'Du bist eingeladen. Wie heißt du?' : 'Wie heißt du?'}</p>
-    <form><input id="name" maxlength="14" autocomplete="off" placeholder="Dein Name" aria-label="Dein Name" required value="${esc(lies('tt-name') || '')}">
-    <button class="gross">${code ? 'Mitspielen' : 'Neues Spiel'}</button></form></div>`;
-  $('start').querySelector('form').onsubmit = e => {
-    e.preventDefault(); const name = $('name').value.trim(); if (!name) return;
-    const chef = !code; if (chef) { code = neuerCode(); history.replaceState(null, '', '#' + code); }
-    merke('tt-name', name); beitreten(name, neuerCode().slice(0, 8), chef);
-  };
+const adresse = h => { try { history.replaceState(null, '', h || location.pathname + location.search); } catch { /* Vorschau */ } };
+const spielLink = () => location.href.split('#')[0] + '#' + code;
+let buehneUhr = 0;
+// ---------- App auf dem Handy: einmal laden, danach läuft alles ohne Internet ----------
+let anbieten = null; const alsApp = matchMedia('(display-mode:standalone)').matches || navigator.standalone;
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {}); // in der Vorschau nicht möglich
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); anbieten = e; appKnopf(); });
+addEventListener('appinstalled', () => { anbieten = null; appKnopf(); });
+function appKnopf() { // iPhones bieten das Installieren nicht selbst an, dort steht der Weg auf dem Knopf
+  const b = $('alsapp'), apfel = 'standalone' in navigator; if (!b) return;
+  b.hidden = alsApp || !(anbieten || apfel);
+  b.onclick = async () => { if (anbieten) { anbieten.prompt(); await anbieten.userChoice; anbieten = null; return appKnopf(); } b.textContent = 'Auf „Teilen“ tippen, dann „Zum Home-Bildschirm“'; };
 }
-async function beitreten(name, id, chef) {
-  ich = id; merke('tt-' + code, { name, id, chef });
+function startseite() {
+  vorladen();
+  const h = location.hash.slice(1);
+  code = h.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const alt = code && lies('tt-' + code);
+  if (alt) return beitreten(alt.name, alt.id, alt.chef, alt);
+  const letzter = !code && lies('tt-letztes'), da = letzter && lies('tt-' + letzter), stand = da && lies('tt-stand-' + letzter);
+  const n = lies('tt-gegner') || 2;
+  $('start').className = 'neon';
+  $('start').innerHTML = `<div class="show"><div class="strahlen"></div><h1>Torten&shy;turm</h1><button type="button" id="papakopf" aria-label="Gesicht wechseln"></button></div>
+    <form class="tafel">${code ? '<p>Du bist eingeladen. Dein Platz ist frei!</p>' : ''}
+    <input id="name" maxlength="14" autocomplete="off" placeholder="Wie heißt du?" aria-label="Dein Name" required value="${esc(lies('tt-name') || '')}">
+    ${code ? '<button class="gross">Mitspielen</button><div class="zwei"><button type="button" data-ant="gleich">Komme gleich</button><button type="button" data-ant="nein">Keine Zeit</button></div><p id="antwort" role="status"></p>' : `<fieldset><legend>Mitspieler</legend>${[1, 2, 3].map(i => `<label><input type="radio" name="gegner" value="${i}" ${i === n ? 'checked' : ''}><span>${i}</span></label>`).join('')}</fieldset>
+    <button class="gross">Losspielen</button>
+    ${stand?.start && !stand.fertig ? '<div class="zwei"><button type="button" id="weiter">Weiterspielen</button></div>' : ''}`}<button type="button" id="alsapp" hidden>Als App aufs Handy</button><a class="recht" href="impressum.html">Impressum und Datenschutz</a></form>`; appKnopf();
+  show();
+  const los = solo => {
+    const name = $('name').value.trim(); if (!name) { $('name').focus(); return $('name').reportValidity(); }
+    merke('tt-name', name); const chef = !code; if (chef) { code = neuerCode(); adresse('#' + code); }
+    let gegner = 0; if (solo) { gegner = +$('start').querySelector('[name=gegner]:checked').value; merke('tt-gegner', gegner); }
+    beitreten(name, neuerCode().slice(0, 8), chef, { netz: !solo, video: !solo }, gegner);
+  };
+  $('start').querySelector('form').onsubmit = e => { e.preventDefault(); los(!code); };
+  $('start').querySelectorAll('[data-ant]').forEach(b => b.onclick = () => antworten(b.dataset.ant));
+  if ($('weiter')) $('weiter').onclick = () => { code = letzter; adresse('#' + code); beitreten(da.name, da.id, da.chef, da); };
+}
+// Eingeladen, aber keine Zeit: Bescheid geben, ohne mitzuspielen
+let bote;
+async function antworten(was) {
+  const t = $('antwort'); t.textContent = 'Wird abgeschickt …';
+  if (!bote) { bote = new Netz(code, neuerCode().slice(0, 8), () => {}); await bote.verbinden(); }
+  for (let i = 0; i < 48 && !bote.verbunden; i++) await new Promise(f => setTimeout(f, 250));
+  if (!bote.verbunden) { t.textContent = 'Keine Verbindung. Bitte noch einmal tippen.'; return; }
+  await new Promise(f => setTimeout(f, 600)); // auch dem zweiten Vermittler Zeit geben
+  await bote.antworten(was, $('name').value.trim().slice(0, 14)); t.textContent = was === 'nein' ? 'Bescheid ist raus. Vielleicht klappt es beim nächsten Mal!' : 'Bescheid ist raus. Tippe auf „Mitspielen“, sobald du da bist.';
+}
+// Face Stage: Papa ohne Verkleidung, dann im Wechsel die Figuren. Antippen = nächstes Gesicht
+function show() {
+  const k = $('papakopf'), start = $('start'), ruhig = matchMedia('(prefers-reduced-motion:reduce)').matches; let i = 0;
+  const reihe = [...FIGUREN.keys()].sort(() => Math.random() - .5);
+  const naechstes = () => {
+    clearTimeout(buehneUhr); if (!k.isConnected) return;
+    const echt = i % 4 === 0;
+    if (echt) { k.innerHTML = '<img class="echt" src="gesichter/start.webp" alt="">'; start.classList.toggle('gruen', i % 8 === 4); }
+    else { const f = new Figur(reihe[(i - 1 - Math.floor(i / 4)) % reihe.length], false); f.setze(['jubel', 'froh', 'staunt'][i % 3]); k.replaceChildren(f.el); }
+    i++; buehneUhr = setTimeout(naechstes, (echt ? 2600 : 950) * (ruhig ? 3 : 1));
+  };
+  k.onclick = naechstes; naechstes();
+}
+async function beitreten(name, id, chef, wie = {}, gegner = 0) {
+  clearTimeout(buehneUhr); $('start').className = ''; $('start').dataset.h = ''; $('start').innerHTML = '';
+  ich = id; meins = { name, id, chef, netz: wie.netz !== false, video: wie.video !== false }; sichern(); merke('tt-letztes', code);
   netz = new Netz(code, ich, aktualisieren);
   const doc = lies('tt-stand-' + code); if (doc) netz.doc = doc;
   netz.doc.spieler[ich] ??= { name, chef, n: 0, seed: 0, log: [] };
-  netz.dabei = true;
-  aktualisieren();
+  netz.dabei = true; netz.beiAntwort = antwortDa;
   anruf = new Anruf(netz, () => kopf()); window.__anruf = anruf;
-  await netz.verbinden();
-  anrufen();
+  if (gegner) { const f = freieFiguren(); for (let i = 0; i < gegner; i++) computerDazu(f[i]); const reihe = Object.keys(netz.doc.spieler); starten(reihe, reihe[Math.floor(Math.random() * reihe.length)]); }
+  else aktualisieren();
   navigator.wakeLock?.request('screen').catch(() => {});
   document.addEventListener('visibilitychange', () => { if (!document.hidden) navigator.wakeLock?.request('screen').catch(() => {}); });
+  if (meins.netz) { await netz.verbinden(); if (meins.video) anrufen(); }
+}
+let meins;
+const sichern = () => merke('tt-' + code, meins);
+
+// ---------- Computergegner ----------
+function freieFiguren() { const weg = Object.values(netz.doc.spieler).filter(s => s.bot).map(s => s.fig); return [...FIGUREN.keys()].filter(i => !weg.includes(i)).sort(() => Math.random() - .5); }
+function computerDazu(fig) { netz.doc.spieler['C' + neuerCode().slice(0, 7)] = { name: FIGUREN[fig].name, fig, bot: true, n: 0, seed: 0, log: [] }; }
+let denkt = 0;
+// Nur das Handy, das das Spiel eröffnet hat, zieht für die Computer. Alle anderen bekommen die Züge geschickt.
+function computerSpielt() {
+  clearTimeout(denkt); denkt = 0;
+  if (!z || tafel || !netz.doc.spieler[ich]?.chef) return;
+  const dran = z.spieler.find(p => netz.doc.spieler[p.id]?.bot && naechsterZug(z, p, 1, () => 0)); if (!dran) return;
+  const ms = rollt ? 500 : z.phase === 'aufbau' ? 250 : !dran.gelegt ? 1300 + Math.random() * 600 : dran.wurf ? 1300 : dran.hand.length ? 420 : 800;
+  denkt = setTimeout(() => {
+    if (rollt) return computerSpielt();
+    const s = netz.doc.spieler[dran.id], p = z?.spieler.find(q => q.id === dran.id); if (!p || !s?.bot) return;
+    const a = naechsterZug(z, p, FIGUREN[s.fig].schlau); if (a) ziehe(dran.id, a);
+  }, ms);
+}
+// Kommt ein Mensch dazu, übernimmt er den Platz und die Torte eines Computers.
+function plaetzeVergeben() {
+  const { start, spieler } = netz.doc; if (!start || !spieler[ich]?.chef) return;
+  for (const [id, s] of Object.entries(spieler)) {
+    if (!netz.da(id)) continue;
+    if (s.bot) { spieler[id] = { ...s, name: s.mensch || s.name, bot: false, v: (s.v || 0) + 1 }; hinweis(`${name(id)} ist wieder da!`); netz.senden(); continue; }
+    if (start.reihe.includes(id) || Object.values(spieler).some(q => q.fuer === id)) continue;
+    const frei = start.reihe.find(q => spieler[q]?.bot && !spieler[q].mensch); if (!frei) continue;
+    spieler[frei] = { ...spieler[frei], name: s.name, mensch: s.name, bot: false, fuer: id, v: (spieler[frei].v || 0) + 1 };
+    clearTimeout(rufUhr); rufStand = ''; netz.senden();
+    hinweis(`${s.name} ist da und spielt mit!`);
+  }
+}
+function computerUebernimmt(id) {
+  const s = netz.doc.spieler[id], fig = s.fig ?? freieFiguren()[0];
+  netz.doc.spieler[id] = { ...s, mensch: s.mensch || s.name, name: FIGUREN[fig].name, fig, bot: true, v: (s.v || 0) + 1 };
+  netz.senden(); aktualisieren();
+}
+
+// ---------- Einladen ----------
+let rufStand = '', rufUhr = 0;
+function dialog(html) { schliessen(); const d = document.createElement('div'); d.id = 'dialog'; d.innerHTML = `<div class="tafel">${html}</div>`; d.onclick = e => { if (e.target === d) schliessen(); }; $('app').append(d); return d; }
+const schliessen = () => $('dialog')?.remove();
+function onlineGehen() { if (!meins.netz) { meins.netz = true; meins.video = false; sichern(); } netz.verbinden(); }
+const einladung = () => 'https://wa.me/?text=' + encodeURIComponent('Hast du Zeit für eine Runde Tortenturm? ' + spielLink());
+function eingeladen() { // WhatsApp geht über den Link selbst auf, hier nur die Verbindung vorbereiten
+  onlineGehen(); rufStand = 'Eingeladen'; clearTimeout(rufUhr); setTimeout(kopf, 50);
+  hinweis('Wähle in WhatsApp aus, wen du einlädst. Danach spiel ruhig weiter!');
+  rufUhr = setTimeout(() => { rufStand = ''; kopf(); hinweis('Noch keine Antwort. Deine Mitspieler spielen weiter mit dir!'); }, 300000);
+}
+function antwortDa({ was, nr, name }) {
+  if (!meins.chef || meins.antwort === nr) return; meins.antwort = nr; sichern();
+  const wer = name || 'Dein Besuch'; clearTimeout(rufUhr); rufStand = was === 'gleich' ? 'Kommt gleich!' : ''; kopf();
+  hinweis(was === 'gleich' ? `${wer} kommt gleich! Spiel schon mal weiter.` : `${wer} hat gerade keine Zeit. Deine Mitspieler spielen weiter mit dir!`);
+}
+async function teilen(url, text, knopf) {
+  try { if (navigator.share) { await navigator.share({ title: 'Tortenturm', text, url }); return true; } } catch (e) { if (e.name === 'AbortError') return false; }
+  try { await navigator.clipboard.writeText(url); knopf.textContent = 'Link ist kopiert'; }
+  catch { const f = document.createElement('input'); f.readOnly = true; f.value = url; f.setAttribute('aria-label', 'Link zum Kopieren'); knopf.after(f); f.select(); }
+  return false;
 }
 function warteraum() {
   kopf();
   const alle = Object.entries(netz.doc.spieler), da = alle.filter(([id]) => netz.online(id)).slice(0, 4);
   const chef = netz.doc.spieler[ich].chef, st = netz.doc.start;
+  const platz = st && Object.entries(netz.doc.spieler).find(([, s]) => s.fuer === ich); // das Spiel hat uns einen Platz gegeben
+  if (platz) { merke('tt-stand-' + code, netz.doc); meins.id = platz[0]; meins.chef = false; sichern(); netz.dabei = false; return location.reload(); }
   let h = '<div><h1>Tortenturm</h1>';
-  if (st) { // Spiel läuft, dieses Gerät gehört noch zu keinem Spieler
+  if (st && st.reihe.some(id => netz.doc.spieler[id]?.bot)) h += '<p>Das Spiel läuft schon. Gleich bekommst du die Torte von einem Computer-Mitspieler.</p><p class="klein">Dauert es länger? Dann ist das Spiel auf dem anderen Handy gerade nicht offen.</p>';
+  else if (st) { // Spiel läuft, dieses Gerät gehört noch zu keinem Spieler
     h += '<p>Das Spiel läuft schon. Wer bist du?</p><ul class="leute">' + st.reihe.map(id =>
       `<li><button type="button" data-als="${id}" ${netz.online(id) ? 'disabled' : ''}><b>${esc(netz.doc.spieler[id]?.name || '?')}</b><span>${netz.online(id) ? 'spielt gerade' : 'weiterspielen'}</span></button></li>`).join('') + '</ul>';
   } else {
@@ -51,7 +170,8 @@ function warteraum() {
     h += `<p>${chef ? 'Schick den Link an deine Mitspieler. Sobald alle da sind, kann es losgehen.' : 'Du bist dabei. Gleich geht es los.'}</p>`;
     if (chef) h += '<button class="gross zweit" id="teilen" type="button">Link verschicken</button><p style="margin:14px 0 8px"><b>Wer hat zuletzt ein Stück Torte gegessen?</b><br>Antippen, diese Person fängt an.</p>';
     h += '<ul class="leute">' + da.map(([id, s]) => `<li><button type="button" data-esser="${id}" class="${chef && id === ersterEsser ? 'an' : ''}" ${chef ? '' : 'disabled'}><b>${esc(s.name)}${id === ich ? ' (du)' : ''}</b><span>${chef && id === ersterEsser ? 'fängt an' : 'ist da'}</span></button></li>`).join('') + '</ul>';
-    if (chef) h += `<button class="gross" id="los" type="button" ${da.length < 2 ? 'disabled' : ''}>${da.length < 2 ? 'Warte auf Mitspieler' : `Spiel mit ${da.length} Personen starten`}</button>`;
+    if (chef && da.length < 4) h += '<button class="gross zweit" id="dazu" type="button">Computer-Mitspieler dazu</button>';
+    if (chef) h += `<button class="gross" id="los" type="button" ${da.length < 2 ? 'disabled' : ''}>${da.length < 2 ? 'Warte auf Mitspieler' : `Zu ${['zweit', 'dritt', 'viert'][da.length - 2]} losspielen`}</button>`;
   }
   if (!netz.verbunden) h += '<p class="klein">Verbindung wird aufgebaut …</p>';
   h += '</div>';
@@ -59,11 +179,8 @@ function warteraum() {
   $('start').dataset.h = h; $('start').innerHTML = h; $('start').hidden = false;
   $('start').querySelectorAll('[data-esser]').forEach(b => b.onclick = () => { ersterEsser = b.dataset.esser; warteraum(); });
   $('start').querySelectorAll('[data-als]').forEach(b => b.onclick = () => { const s = netz.doc.spieler[b.dataset.als]; merke('tt-' + code, { name: s.name, id: b.dataset.als, chef: s.chef }); location.reload(); });
-  if ($('teilen')) $('teilen').onclick = async () => {
-    const url = location.href;
-    try { if (navigator.share) return await navigator.share({ title: 'Tortenturm', text: 'Spiel mit mir Tortenturm!', url }); await navigator.clipboard.writeText(url); $('teilen').textContent = 'Link ist kopiert'; }
-    catch (e) { if (e.name !== 'AbortError') prompt('Diesen Link verschicken:', url); }
-  };
+  if ($('teilen')) $('teilen').onclick = () => teilen(spielLink(), 'Spiel mit mir Tortenturm!', $('teilen'));
+  if ($('dazu')) $('dazu').onclick = () => { computerDazu(freieFiguren()[0]); aktualisieren(); netz.senden(); };
   if ($('los')) $('los').onclick = () => starten(da.map(d => d[0]), ersterEsser);
 }
 function starten(reihe, erster) {
@@ -77,16 +194,19 @@ const name = id => netz.doc.spieler[id]?.name || '?';
 function aktualisieren() {
   const { start, spieler } = netz.doc;
   if (!start || !start.reihe.includes(ich)) { z = null; return warteraum(); }
+  plaetzeVergeben();
+  if (spieler[ich].chef) for (const id of start.reihe) { const s = spieler[id]; if (s?.bot && (s.n !== start.n || s.seed !== start.seed)) Object.assign(s, { n: start.n, seed: start.seed, log: [] }); }
   const key = start.n + '-' + start.seed;
   const mein = spieler[ich];
-  if (mein.n !== start.n || mein.seed !== start.seed) { Object.assign(mein, { n: start.n, seed: start.seed, log: [] }); netz.senden(); }
+  if (!mein.bot && (mein.n !== start.n || mein.seed !== start.seed)) { Object.assign(mein, { n: start.n, seed: start.seed, log: [] }); netz.senden(); }
   merke('tt-stand-' + code, netz.doc);
   const listen = {};
   for (const id of start.reihe) { const s = spieler[id]; listen[id] = s && s.n === start.n && s.seed === start.seed ? s.log : []; }
   z = R.nachspielen(start, listen);
+  if (z.phase === 'ende' && !netz.doc.fertig) { netz.doc.fertig = true; merke('tt-stand-' + code, netz.doc); } else if (z.phase !== 'ende') netz.doc.fertig = false;
   $('start').hidden = true; $('start').dataset.h = '';
   const neu = key !== spielKey;
-  if (neu) { spielKey = key; gesehen = z.ereignisse.length; fokusKey = ''; auswertung = 0; auswertungLaeuft = false; }
+  if (neu) { spielKey = key; gesehen = z.ereignisse.length; fokusKey = ''; auswertung = 0; auswertungLaeuft = false; const l = z.ereignisse.findLast(q => q.sterne); koenige = l ? rundenBeste(l) : []; }
   if (!szene) { szene = new Szene($('buehne'), $('app')); szene.fokus = ich; szene.beiModus = modusGeaendert; window.__szene = szene; }
   const fertig = z.phase === 'ende' && auswertung >= 4;
   szene.zeige(z.spieler.map(p => ({ id: p.id, name: name(p.id), torte: p.torte, krone: fertig && sieger().includes(p.id) })), neu);
@@ -95,30 +215,32 @@ function aktualisieren() {
   const fk = z.phase + z.runde + aktiv;
   if (fk !== fokusKey) {
     const warIch = fokusKey.endsWith(ich); fokusKey = fk; handWahl = 0;
-    if (aktiv === ich || neu) szene.schaue(ich); // zurück zur eigenen Torte
+    if (!feiert && (aktiv === ich || neu)) szene.schaue(ich); // zurück zur eigenen Torte
     if (aktiv === ich && !warIch && navigator.userActivation?.hasBeenActive) navigator.vibrate?.(60);
   }
   if (z.phase === 'ende' && !auswertungLaeuft) {
     auswertungLaeuft = true;
-    const t = () => { auswertung++; aktualisieren(); if (auswertung < 4) setTimeout(t, 1700); else szene.schaue(szene.fokus, true); }; setTimeout(t, 1500);
+    endwertung();
   }
-  kopf(); brett();
+  kopf(); brett(); computerSpielt();
 }
-function tu(a) {
-  const log = netz.doc.spieler[ich].log; log.push(a);
+const tu = a => !netz.doc.spieler[ich].bot && ziehe(ich, a);
+function ziehe(wer, a) {
+  const log = netz.doc.spieler[wer].log; log.push(a);
   const { start, spieler } = netz.doc, l = {};
   for (const id of start.reihe) { const s = spieler[id]; l[id] = s && s.n === start.n && s.seed === start.seed ? s.log : []; }
-  if (R.nachspielen(start, l).pos[ich] !== log.length) { log.pop(); return false; }
+  if (R.nachspielen(start, l).pos[wer] !== log.length) { log.pop(); return false; }
   aktualisieren(); netz.senden(); return true;
 }
 function melde(e) {
   const du = e.id === ich, n = e.id && (du ? 'Du' : name(e.id)), v = (a, b) => du ? a : b;
-  let t = '';
+  let t = ''; mimik(e); toenen(e);
+  if (e.sterne) rundenfeld(e);
+  if (e.typ === 'wurf') return void wuerfeln(e);
   if (e.typ === 'gelegt') {
     const teile = []; if (e.w.length) teile.push(e.w.length + (e.w.length === 1 ? ' Zuckerwürfel' : ' Zuckerwürfel')); if (e.s) teile.push(e.s + (e.s === 1 ? ' Stern' : ' Sterne'));
     t = teile.length ? `${n} ${v('bekommst', 'bekommt')} ${teile.join(' und ')}` : `Nichts verbunden: Trostwürfel für ${du ? 'dich' : n}`;
   } else if (e.typ === 'chip') t = `${n} ${v('bekommst', 'bekommt')} einen ${['Bronze', 'Silber', 'Gold'][e.art]}-Chip`;
-  else if (e.typ === 'wurf') t = `${n} ${v('würfelst', 'würfelt')}: ${R.WUERFEL[e.w]}`;
   else if (e.typ === 'runde') t = `Runde ${e.n} von ${R.RUNDEN}`;
   else if (e.typ === 'goldphase') t = 'Alle Torten sind fertig. Jetzt kommen die goldenen Zuckerwürfel!';
   else if (e.typ === 'gold') t = `${n} ${v('hast', 'hat')} ${e.n || 'keine'} goldene${e.n === 1 ? 'n' : ''} Zuckerwürfel auf der Torte`;
@@ -128,44 +250,152 @@ function melde(e) {
 // immer nur eine Meldung, damit die oberste Tortenschicht frei bleibt
 const schlange = []; let meldungLaeuft = false;
 function naechsteMeldung() {
+  if (rollt || tafel) { meldungLaeuft = true; return void setTimeout(naechsteMeldung, 300); }
   const t = schlange.shift(); meldungLaeuft = t !== undefined; if (!meldungLaeuft) return;
   const d = document.createElement('div'); d.className = 'meldung'; d.textContent = t; $('meldungen').append(d);
   setTimeout(() => { d.remove(); naechsteMeldung(); }, schlange.length ? 1300 : 2200);
 }
 
+// ---------- Würfel ----------
+let rollt = 0, wurfSchlange = Promise.resolve();
+const STERN = '<svg class="w" viewBox="-12 -12 24 24"><path d="M0-11 3.2-3.6 11-3.2 5 2 7 10 0 5.6-7 10-5 2-11-3.2-3.2-3.6Z" fill="#ffc400" stroke="#8a5a00" stroke-width="1.4" stroke-linejoin="round"/></svg>';
+const SEITE = () => [wuerfelBild(1), wuerfelBild(1) + wuerfelBild(0), wuerfelBild(R.GOLD), STERN, STERN + STERN, '<svg class="w" viewBox="-12 -12 24 24"><circle r="10" fill="#c8703a" stroke="#6d3414" stroke-width="1.8"/><circle r="6.4" fill="none" stroke="#ffd9b8" stroke-width="1.6"/></svg>'];
+const DREH = [[0, 0], [0, -90], [0, 180], [0, 90], [-90, 0], [90, 0]]; // so steht der Würfel, wenn diese Seite vorn liegt
+const wuerfelHtml = () => `<div class="wuerfel">${SEITE().map((q, i) => `<div class="s${i}">${q}</div>`).join('')}</div>`;
+function wuerfeln(e) {
+  rollt++;
+  wurfSchlange = wurfSchlange.then(() => new Promise(fertig => {
+    const d = document.createElement('div'); d.className = 'wurf'; d.innerHTML = `<div class="flug">${wuerfelHtml()}</div><p>${e.id === ich ? 'Du würfelst' : esc(name(e.id)) + ' würfelt'} …</p>`; $('buehne').append(d);
+    const w = d.querySelector('.wuerfel'), [x, y] = DREH[e.w], schnell = matchMedia('(prefers-reduced-motion:reduce)').matches;
+    ton('schuetteln'); if (!schnell) w.animate([{ transform: `rotateX(${x + 900}deg) rotateY(${y - 1080}deg)` }, { transform: `rotateX(${x}deg) rotateY(${y}deg)` }], { duration: 1500, easing: 'cubic-bezier(.15,.7,.25,1)' });
+    w.style.transform = `rotateX(${x}deg) rotateY(${y}deg)`;
+    setTimeout(() => { d.querySelector('p').textContent = R.WUERFEL[e.w] + '!'; d.classList.add('liegt'); ton('wurf'); navigator.userActivation?.hasBeenActive && navigator.vibrate?.(40); }, schnell ? 100 : 1500);
+    setTimeout(() => { d.remove(); rollt--; if (z) { brett(); computerSpielt(); } fertig(); }, 2700);
+  }));
+}
+// ---------- Spielfeld nach jeder Runde ----------
+let tafel = 0; // solange es zu sehen ist, wartet das Spiel auf diesem Handy
+const leute = () => z.spieler.map(p => { const s = netz.doc.spieler[p.id]; return { id: p.id, name: name(p.id), fig: s?.bot ? s.fig : undefined }; });
+const alsZiel = l => Object.fromEntries(z.spieler.map((p, i) => [p.id, l[i]]));
+function zeigeFeld(start, stufen, wie) {
+  const key = spielKey; tafel++;
+  wurfSchlange = wurfSchlange.then(async () => {
+    try { await new Promise(f => setTimeout(f, 900)); if (z && key === spielKey) await spielfeld($('app'), leute(), start, stufen, { ...wie, ich, gilt: () => key === spielKey }); if (z && key === spielKey) await wie?.danach?.(key); }
+    finally { tafel--; if (z && key === spielKey) { wie?.schluss?.(); brett(); computerSpielt(); } }
+  });
+}
+function rundenfeld(e) { // vorher = Stand nach der letzten Runde
+  const alle = z.ereignisse.filter(q => q.sterne), vor = alle[alle.indexOf(e) - 1]?.sterne || z.spieler.map(() => 0);
+  zeigeFeld(alsZiel(vor), [{ titel: `Runde ${e.typ === 'runde' ? e.n - 1 : R.RUNDEN} geschafft!`, ziel: alsZiel(e.sterne) }], { danach: key => feiern(e, key), schluss: () => { if (e.n === R.RUNDEN) ton('finale'); } });
+}
+// ---------- Die Siegertorte der Runde bekommt eine Krone, dahinter fällt Konfetti ----------
+let feiert = false, koenige = [];
+// Die meisten Sterne der Runde gewinnen, bei Gleichstand entscheiden die Zuckerwürfel
+function rundenBeste(e) {
+  const alle = z.ereignisse, i = alle.indexOf(e), v = alle.slice(0, i).findLastIndex(q => q.sterne), vor = alle[v]?.sterne || e.sterne.map(() => 0);
+  const w = z.spieler.map((p, k) => (e.sterne[k] - vor[k]) * 100 + alle.slice(v + 1, i).filter(q => q.typ === 'gelegt' && q.id === p.id).reduce((s, q) => s + q.w.length, 0)), m = Math.max(...w);
+  return m > 0 ? z.spieler.filter((_, k) => w[k] === m).map(p => p.id) : [];
+}
+async function feiern(e, key) {
+  koenige = rundenBeste(e); if (!koenige.length || szene.modus !== 'normal') return void kopf();
+  feiert = true; const d = document.createElement('div'); d.className = 'feier'; d.innerHTML = '<p role="status"></p>'; document.body.append(d);
+  const n = e.typ === 'runde' ? e.n - 1 : R.RUNDEN, liste = koenige; konfetti($('buehne'), () => feiert && key === spielKey);
+  try {
+    for (const id of liste) {
+      if (!z || key !== spielKey) break;
+      const wer = id === ich ? 'Deine Torte' : `Die Torte von ${name(id)}`; d.firstChild.textContent = liste.length > 1 ? `Gleichstand! ${wer} bekommt auch eine Krone.`.replace(id === liste[0] ? ' auch' : /$^/, '') : `${wer} gewinnt Runde ${n}!`;
+      const b = d.getBoundingClientRect(), o = $('buehne').getBoundingClientRect(); d.firstChild.style.top = o.top - b.top + 8 + 'px';
+      szene.kroene(id, true); szene.schaue(id, true); kopf(); figuren[id]?.setze('jubel'); ton(id === ich ? 'yeah' : 'glitzer', 0, 500);
+      await new Promise(f => { const u = setTimeout(f, liste.length > 1 ? 3000 : 4500); d.onclick = () => { clearTimeout(u); f(); }; }); // antippen = weiter
+      szene.kroene(id, false);
+    }
+  } finally { feiert = false; d.remove(); if (z && key === spielKey) { szene.schaue(ich); kopf(); } }
+}
+function endwertung() {
+  const vor = z.ereignisse.filter(q => q.sterne).at(-1).sterne, bis = a => alsZiel(z.spieler.map(p => R.punkte(p, a))), extra = z.spieler.some((p, i) => p.sterne > vor[i]);
+  const stufen = [['Bronze-Chips', 0], ['Silber-Chips', 1], ['Gold-Chips', 2]].map(([titel, a]) => ({ titel, ziel: bis(a) })); if (extra) stufen.unshift({ titel: 'Noch mehr Sterne', ziel: bis(-1) });
+  zeigeFeld(alsZiel(vor), stufen, { tempo: 280, nachStufe: k => { auswertung = k + (extra ? 0 : 1); aktualisieren(); }, schluss: () => { auswertung = 4; const s = koenige = sieger(); aktualisieren(); if (s.includes(ich)) { const r = z.spieler.filter(p => p.id !== ich).map(p => R.punkte(p)); ton(R.punkte(z.spieler.find(p => p.id === ich)) >= Math.max(...r) + 8 ? 'makellos' : 'gewonnen', 0, 300); } else ton('glitzer', 0, 300); szene.schaue(s.includes(ich) ? ich : s[0], true); kopf(); const key = spielKey, bis = Date.now() + 40000; konfetti($('buehne'), () => z && key === spielKey && Date.now() < bis); } });
+}
+// ---------- Töne und Jubelwörter ----------
+function jubel(wort, klang, farbe) {
+  ton(klang, 0, 450); $('buehne').querySelector('.jubel')?.remove();
+  const d = document.createElement('div'); d.className = 'jubel'; d.style.setProperty('--j', farbe); d.textContent = wort; d.setAttribute('aria-hidden', 'true'); $('buehne').append(d); setTimeout(() => d.remove(), 2300);
+}
+function toenen(e) {
+  const du = e.id === ich;
+  if (e.typ === 'gelegt') {
+    ton('bums', 0, 330); ton('legen', 0, 330); const n = e.w.length + e.s * 2, super_ = bestes; if (!du) return; bestes = false;
+    if (n >= 7) jubel('Combo!', 'combo', '#ff0080'); else if (n >= 5) jubel('Oh yeah!', 'yeah', '#ff6a00'); else if (n >= 3 && super_) jubel('Level up!', 'levelup', '#0a8f3c');
+    else if (n) ton('glitzer', 0, 450); else ton('schade', 0, 450);
+  } else if (e.typ === 'chip') { ton(du ? 'muenzen' : 'muenze'); if (du) ton('glitzer', 0, 120); if (du && e.art === 2) jubel('Power up!', 'powerup', '#b57b00'); }
+}
+// ---------- Mimik der Computergegner ----------
+const figuren = {};
+function mimik(e) {
+  const f = netz.doc.spieler[e.id]?.bot && figuren[e.id];
+  if (f) {
+    if (e.typ === 'gelegt') f.zeige(!e.w.length && !e.s ? 'traurig' : e.w.length + e.s * 2 >= 4 ? 'froh' : 'denkt', 2400, e.w.length + e.s * 2 >= 4 || (!e.w.length && !e.s));
+    else if (e.typ === 'wurf') f.zeige('staunt', 2600, false);
+    else if (e.typ === 'chip') f.zeige('froh', 2000, Math.random() < .5);
+  } else if (e.typ === 'gelegt' && e.w.length + e.s * 2 >= 4) { // Mensch hat Glück: einer staunt
+    const l = Object.entries(figuren).filter(([id]) => netz.doc.spieler[id]?.bot); if (l.length) l[Math.floor(Math.random() * l.length)][1].zeige('staunt', 2000, false);
+  }
+}
+
 // ---------- Anzeige ----------
 const wuerfelBild = f => `<svg class="w" viewBox="-12 -12 24 24" role="img" aria-label="${f === R.GOLD ? 'Gold' : R.FARBEN[f]}"><path d="M10 0 5 8.7H-5L-10 0-5-8.7H5Z" fill="${TON[f]}" stroke="#5a2b22" stroke-width="1.6" stroke-linejoin="round"/><path d="M-5.5-5 1-6-2 0Z" fill="#fff" opacity=".6"/></svg>`;
 // Karten oben: Gesicht, Name, Punkte. Die Karten bleiben stehen, sonst würde das Video flackern.
-let kartenIds = '';
+let kartenIds = ''; const rufKnopf = document.createElement('a'); rufKnopf.id = 'ruf'; rufKnopf.target = '_blank'; rufKnopf.rel = 'noopener';
 function kopf() {
   const ids = z ? z.spieler.map(p => p.id) : Object.keys(netz.doc.spieler).filter(id => netz.online(id)).slice(0, 4);
-  if (ids.join() !== kartenIds) {
-    kartenIds = ids.join(); $('oben').replaceChildren(...ids.map(id => {
-      const b = document.createElement('button'); b.type = 'button'; b.className = 'sp'; b.dataset.id = id;
+  const muster = ids.map(id => id + (netz.doc.spieler[id]?.bot ? 'c' : 'm')).join();
+  if (muster !== kartenIds) {
+    kartenIds = muster; $('oben').replaceChildren(...ids.map(id => {
+      const b = document.createElement('div'); b.tabIndex = 0; b.className = 'sp'; b.setAttribute('role', 'group'); b.onkeydown = e => { if (e.key === 'Enter' && e.target === b) b.click(); }; b.dataset.id = id;
       b.innerHTML = '<div class="gesicht"><em></em></div><div class="info"><b></b><span class="pkt"></span></div>';
-      if (anruf) b.firstChild.prepend(anruf.element(id));
+      const s = netz.doc.spieler[id];
+      if (s?.bot) { b.firstChild.prepend((figuren[id] ??= new Figur(s.fig)).el); b.firstChild.style.setProperty('--fb', FIGUREN[s.fig].farbe); }
+      else { delete figuren[id]; const a = document.createElement('span'); a.className = 'anfang'; a.textContent = s?.name[0] || '?'; b.firstChild.prepend(a); if (anruf) a.after(anruf.element(id)); }
       b.onclick = () => { if (z) { szene.schaue(id, z.phase === 'ende'); kopf(); } }; return b;
     }));
   }
+  const menschen = ids.filter(id => !netz.doc.spieler[id]?.bot && netz.online(id)).length;
   ids.forEach((id, i) => {
     const b = $('oben').children[i], p = z?.spieler[i], on = netz.online(id);
-    if (anruf && !b.querySelector('video')) b.firstChild.prepend(anruf.element(id));
-    const dran = p && ((z.phase === 'legen' || z.phase === 'gold') ? z.dran === i : z.phase === 'wahl' ? !p.wahl : z.phase === 'aufbau' && p.hand.length > 0);
-    b.classList.toggle('dran', !!dran); b.classList.toggle('weg', !on); b.classList.toggle('gezeigt', !!z && szene?.fokus === id);
+    const bot = netz.doc.spieler[id]?.bot;
+    if (anruf && !bot && !b.querySelector('video')) b.querySelector('.anfang').after(anruf.element(id));
+    const dran = p && ((z.phase === 'legen' || z.phase === 'gold') ? z.dran === i : z.phase === 'aufbau' && p.hand.length > 0);
+    b.classList.toggle('dran', !!dran); b.classList.toggle('weg', !on); b.classList.toggle('koenig', !!z && koenige.includes(id)); b.classList.toggle('gezeigt', !!z && szene?.fokus === id);
     b.querySelector('b').textContent = name(id);
     b.querySelector('.pkt').innerHTML = !p ? '' : `★${p.sterne} ` + [0, 1, 2].map(a => { const k = p.chips.filter(q => q.art === a).length; return k ? `<i style="color:${['#a5501f', '#66727c', '#946a00'][a]}">●${k}</i>` : ''; }).join(' ');
+    if (bot) { b.querySelector('em').textContent = ''; const f = figuren[id]; f.ruhe(z?.phase === 'ende' && auswertung >= 4 ? (sieger().includes(id) ? 'jubel' : 'traurig') : dran ? 'denkt' : 'normal'); return; }
+    b.querySelector('video')?.classList.toggle('leer', !b.querySelector('video').videoWidth);
     const st = anruf ? anruf.status(id) : 'aus', v = b.querySelector('video');
-    b.querySelector('em').textContent = !on ? 'offline' : st === 'sucht' ? 'verbindet …' : st === 'ton' ? 'nur Ton' : st === 'aus' ? 'kein Video' : v && !v.videoWidth ? 'nur Ton' : '';
+    b.querySelector('em').textContent = !on ? 'offline' : st === 'sucht' ? 'verbindet …' : st === 'ton' ? 'nur Ton' : st === 'aus' ? (menschen > 1 ? 'kein Video' : '') : v && !v.videoWidth ? 'nur Ton' : '';
   });
-  document.body.classList.toggle('anruf', !!anruf?.an);
+  const chef = !!netz.doc.spieler[ich]?.chef, bots = ids.some(id => netz.doc.spieler[id]?.bot);
+  document.body.classList.toggle('anruf', !!anruf?.an || bots); imAnruf(!!anruf?.an && menschen > 1);
+  // „Einladen“ sitzt im Fenster des Mitspielers, dessen Platz der Besuch bekommt
+  const frei = z && chef && (netz.doc.start.reihe.find(id => netz.doc.spieler[id]?.bot && !netz.doc.spieler[id].mensch) || ids.find(id => netz.doc.spieler[id]?.bot));
+  const ort = frei && $('oben').children[ids.indexOf(frei)]?.querySelector('.gesicht');
+  if (!ort) rufKnopf.remove(); else if (rufKnopf.parentNode !== ort) ort.append(rufKnopf);
+  rufKnopf.href = einladung(); const rt = rufStand || 'Einladen'; if (rufKnopf.textContent !== rt) rufKnopf.textContent = rt; rufKnopf.classList.toggle('wartet', !!rufStand);
+  $('telefon').hidden = !anruf?.an && menschen < 2; $('telefon').classList.toggle('lockt', !anruf?.an && menschen > 1);
+  const weg = z && chef && ids.find(id => !netz.online(id)); $('ersatz').hidden = !weg; if (weg) { $('ersatz').textContent = `Computer spielt für ${name(weg)}`; $('ersatz').onclick = () => computerUebernimmt(weg); }
   $('mikro').textContent = anruf?.stumm ? 'Mikro ist aus' : 'Mikro an'; $('mikro').hidden = !anruf?.an;
   $('telefon').textContent = anruf?.an ? 'Auflegen' : 'Video an';
 }
 async function anrufen() {
+  meins.video = true; sichern();
   if (!await anruf.starten()) hinweis('Kamera und Mikrofon sind gesperrt. Bitte im Browser erlauben und „Auflegen“, dann „Video an“ tippen.');
 }
-function hinweis(t) { const d = document.createElement('div'); d.className = 'meldung'; d.textContent = t; $('meldungen').append(d); setTimeout(() => d.remove(), 7000); }
+function hinweis(t) { $('meldungen').querySelector('.hinweis')?.remove(); const d = document.createElement('div'); d.className = 'meldung hinweis'; d.textContent = t; $('meldungen').append(d); setTimeout(() => d.remove(), 7000); }
+const tonKnopf = () => { $('ton').textContent = istAus() ? '🔇' : '🔊'; $('ton').setAttribute('aria-label', istAus() ? 'Töne einschalten' : 'Töne ausschalten'); };
+schalte(!!lies('tt-name-ton-aus')); tonKnopf(); $('ton').onclick = () => { schalte(!istAus()); merke('tt-name-ton-aus', istAus()); tonKnopf(); ton('dran'); };
 $('mikro').onclick = () => anruf?.stummschalten();
+rufKnopf.onclick = e => { e.stopPropagation(); eingeladen(); };
+$('heim').onclick = () => { dialog('<h2>Zurück zum Start?</h2><p>Dein Spiel bleibt gespeichert. Mit „Weiterspielen“ geht es dort weiter.</p><button type="button" class="gross" id="ja">Zum Start</button><button type="button" class="leise" id="zu">Hier bleiben</button>'); $('zu').onclick = schliessen; $('ja').onclick = heim; };
+function heim() { adresse(''); location.reload(); }
 $('telefon').onclick = () => { if (anruf?.an) anruf.beenden(); else if (anruf) anrufen(); };
 function glaeser(p, meins) {
   const f = p.hand[handWahl];
@@ -177,27 +407,71 @@ function glaeser(p, meins) {
     h += `<button type="button" class="glas ${legbar(g) || leer ? 'geht' : ''}" data-g="${g}" ${leer ? 'data-leer' : ''}><div class="in">${p.glas[g].map(q => `<i>${wuerfelBild(q)}</i>`).join('')}${'<i class="leer"></i>'.repeat(R.PLATZ[g] - p.glas[g].length)}</div>${leer ? 'Leeren!' : R.CHIPNAME[g] + '<br>' + ['1–2', '2–3', '2–4'][g]}</button>`;
   }
   const tausch = ruhe && p.gruen.length >= 3 && [0, 1, 2].some(g => !R.voll(p, g));
-  h += `<button type="button" class="glas tausch ${legbar(3) || tausch ? 'geht' : ''}" data-g="3" ${tausch ? 'data-tausch' : ''}><div class="in">${p.gruen.map(q => `<i>${wuerfelBild(q)}</i>`).join('')}</div>${tausch ? 'Tauschen!' : '3 gegen 1<br>tauschen'}</button></div>`;
+  h += `<button type="button" class="glas tausch ${legbar(3) || tausch ? 'geht' : ''}" data-g="3" ${tausch ? 'data-tausch' : ''}><div class="in">${p.gruen.map(q => `<i>${wuerfelBild(q)}</i>`).join('')}</div>${tausch ? 'Tauschen!' : legbar(3) ? 'Hier<br>hinein!' : '3 gegen 1<br>tauschen'}</button></div>`;
   return h;
 }
 const farbwahl = (p, blau) => '<div class="reihe">' + R.FARBEN.map((n, f) => `<button type="button" class="zw" data-nimm="${f}" aria-label="${n}" ${blau && !R.passtBlau(p, f) ? 'disabled' : ''}>${wuerfelBild(f)}</button>`).join('') + '</div>';
 
+// Ein Teil antippen: es schwebt. Dann auf die Torte ziehen (oder die Torte antippen)
+let zieht = null, gezogen = 0, bestes = false;
+function nimm(i) {
+  const p = z?.spieler.find(q => q.id === ich); if (tafel || Date.now() - gezogen < 400 || z?.phase !== 'legen' || z.spieler[z.dran] !== p || p.gelegt) return;
+  const w = p.offen.flatMap((_, k) => [teilWert(p, k, 0), teilWert(p, k, 1)]), meins = teilWert(p, i, auswahl.d[i]); // war es die beste Wahl?
+  bestes = w.length > 2 && meins >= Math.max(...w) && meins > Math.min(...w) + .5; auswahl.i = null; tu({ a: 'wahl', i, d: auswahl.d[i] });
+}
+function ziehen(e, knopf) {
+  if (zieht || tafel || e.button) return;
+  const i = +knopf.dataset.teil, k = knopf.getBoundingClientRect(), bild = knopf.querySelector('canvas'), x0 = e.clientX, y0 = e.clientY, nr = e.pointerId; let geist = null;
+  ton('heben'); $('brett').querySelectorAll('.schwebt').forEach(q => q.classList.remove('schwebt')); knopf.classList.add('schwebt'); auswahl.i = i;
+  const ueber = q => { const b = $('buehne').getBoundingClientRect(); return q.clientY < b.bottom && q.clientY > b.top && q.clientX > b.left && q.clientX < b.right; };
+  const bewege = q => {
+    if (q.pointerId !== nr) return;
+    if (!geist) {
+      if (Math.hypot(q.clientX - x0, q.clientY - y0) < 9) return;
+      geist = document.createElement('canvas'); geist.id = 'geist'; geist.width = bild.width; geist.height = bild.height; geist.getContext('2d').drawImage(bild, 0, 0);
+      geist.style.width = k.width * .8 + 'px'; $('app').append(geist); knopf.style.opacity = .3;
+    }
+    geist.style.transform = `translate(${q.clientX - k.width * .4}px,${q.clientY - k.height * 1.1}px) rotate(-3deg)`; $('buehne').classList.toggle('ziel', ueber(q));
+  };
+  const ende = q => {
+    if (q.pointerId !== nr) return;
+    for (const [n, f] of [['pointermove', bewege], ['pointerup', ende], ['pointercancel', ende]]) removeEventListener(n, f);
+    const drauf = geist && q.type === 'pointerup' && ueber(q); geist?.remove(); $('buehne').classList.remove('ziel');
+    const war = geist; setTimeout(() => { zieht = null; if (drauf) nimm(i); if (war) gezogen = Date.now(); if (z) brett(); }, 0); // erst der Klick, dann neu zeichnen
+    if (war && !drauf) gezogen = Date.now();
+  };
+  zieht = true; addEventListener('pointermove', bewege); addEventListener('pointerup', ende); addEventListener('pointercancel', ende);
+}
+function warumNicht(p, g) { // falsches Glas angetippt: sagen, woran es liegt
+  const f = p.hand[handWahl]; if (z.phase === 'aufbau' || z.spieler[z.dran] !== p || !p.gelegt || p.trost || p.frei || f === undefined) return;
+  const F = R.FARBEN[f]; ton('nein');
+  hinweis(g === 3 ? (f === R.GOLD ? 'Gold darf nicht ins grüne Glas.' : `${F} passt noch in ein blaues Glas. Die passenden leuchten.`)
+    : R.voll(p, g) ? `Das Glas ist voll.${R.passtBlau(p, f) ? '' : ' Leg den Stein ins grüne Tauschglas.'}` : `${F} ist in diesem Glas schon drin.${R.passtBlau(p, f) ? '' : ' Leg den Stein ins grüne Tauschglas.'}`);
+}
+// Eigene Chips als Münzen, immer ganz unten
+let muenzStand = '', dranTon = '';
+function muenzen(p) {
+  const el = $('muenzen'), l = z.phase === 'ende' ? [] : p.chips.map((c, i) => [c, i]).sort((a, b) => a[0].art - b[0].art), key = spielKey + l.length; el.hidden = !l.length;
+  if (key === muenzStand) return; const neu = key.startsWith(spielKey) && muenzStand.startsWith(spielKey) ? p.chips.length - 1 : -1; muenzStand = key;
+  el.innerHTML = '<span>Deine Münzen</span><div>' + l.map(([c, i]) => `<b class="muenze m${c.art} ${i === neu ? 'neu' : ''}" role="img" aria-label="${R.CHIPNAME[c.art]} ${c.w}">${c.w}</b>`).join('') + '</div>';
+}
 function brett() {
+  if (zieht) return; // während des Ziehens nichts austauschen
   const p = z.spieler.find(q => q.id === ich), el = $('brett');
   let h = '', teile = [];
+  if (rollt && z.spieler[z.dran]?.id === ich && z.phase !== 'ende') { el.innerHTML = '<h2>Der Würfel rollt …</h2>' + glaeser(p, false); return; }
   const handReihe = () => '<div class="reihe">' + p.hand.map((f, i) => `<button type="button" class="zw ${i === handWahl ? 'an' : ''}" data-hand="${i}">${wuerfelBild(f)}</button>`).join('') + '</div>';
   if (handWahl >= p.hand.length) handWahl = 0;
   const fehlt = q => z.spieler.filter(q).map(s => esc(name(s.id))).join(' und ');
   if (z.phase === 'aufbau') {
     h = p.hand.length ? '<h2>Lege in jedes blaue Glas einen Zuckerwürfel</h2>' + handReihe() : `<h2>Warte auf ${fehlt(s => s.hand.length)}</h2>`;
     h += glaeser(p, true);
-  } else if (z.phase === 'wahl') {
-    const key = spielKey + z.runde; if (auswahl.key !== key) auswahl = { key, i: p.offen.length === 1 ? 0 : null, d: [0, 0] };
-    if (p.wahl) { auswahl.i = p.wahl.i; auswahl.d[p.wahl.i] = p.wahl.d; }
-    h = !p.wahl && auswahl.i !== null ? '<button type="button" class="gross knapp" id="nehmen">Dieses Teil nehmen</button>' : `<h2 class="knapp">${p.wahl ? `Gewählt. Warte auf ${fehlt(s => !s.wahl)}` : `Runde ${z.runde} von ${R.RUNDEN}: ${p.offen.length > 1 ? 'Wähle ein Tortenteil' : 'Dein letztes Tortenteil'}`}</h2>`;
+  } else if (z.phase === 'legen' && z.spieler[z.dran] === p && !p.gelegt) {
+    const key = spielKey + z.runde; if (auswahl.key !== key) auswahl = { key, i: null, d: [0, 0] };
+    h = `<h2 class="knapp">${auswahl.i !== null ? 'Jetzt zieh es auf die Torte!' : p.offen.length > 1 ? 'Du bist dran! Such dir ein Teil aus' : 'Du bist dran! Nimm dein letztes Teil'}</h2>`;
     p.offen.forEach((t, i) => {
       teile.push({ t, d: auswahl.d[i] });
-      h += `<div class="teil"><button type="button" class="karte ${auswahl.i === i ? 'an' : ''}" data-teil="${i}" aria-label="Tortenteil ${i + 1}"><canvas width="690" height="114"></canvas></button>${p.wahl ? '' : `<button type="button" class="drehen" data-dreh="${i}">Drehen</button>`}</div>`;
+      h += `<div class="teil"><button type="button" class="karte ${auswahl.i === i ? 'schwebt' : ''}" data-teil="${i}" aria-label="Tortenteil ${i + 1}"><canvas width="690" height="114"></canvas></button><button type="button" class="drehen" data-dreh="${i}">Drehen</button></div>`;
     });
     h += glaeser(p, false);
   } else if (z.phase === 'ende') h = tabelle();
@@ -205,33 +479,31 @@ function brett() {
     const a = z.spieler[z.dran];
     if (a !== p) {
       h = `<h2>${esc(name(a.id))} ist dran</h2>`;
-      if (p.wahl && !p.gelegt) { teile.push({ t: p.offen[p.wahl.i], d: p.wahl.d }); h += '<p class="klein" style="margin:0 0 5px">Dein gewähltes Teil:</p><div class="teil"><div class="karte"><canvas width="690" height="114"></canvas></div></div>'; }
       h += glaeser(a, false) + `<p class="klein">Das sind die Gläser von ${esc(name(a.id))}.</p>`;
-    } else if (!p.gelegt) {
-      teile.push({ t: p.offen[p.wahl.i], d: p.wahl.d });
-      h = '<h2>Du bist dran!</h2><div class="teil"><div class="karte"><canvas width="690" height="114"></canvas></div></div><button type="button" class="gross" id="legen">Auf die Torte setzen</button>' + glaeser(p, false);
-    } else if (p.wurf) h = '<h2>Gold! Du darfst würfeln.</h2><button type="button" class="gross" id="wuerfeln">Würfeln</button>' + glaeser(p, false);
+    } else if (p.wurf) h = `<h2>Goldglas voll! Du darfst würfeln.</h2><button type="button" id="wuerfeln" aria-label="Würfeln"><span>${wuerfelHtml()}</span>Tippe auf den Würfel!</button>` + glaeser(p, false);
     else if (p.trost) h = '<h2>Nichts verbunden. Nimm dir einen Trostwürfel fürs grüne Glas.</h2>' + farbwahl(p, false) + glaeser(p, false);
     else if (p.frei && !p.hand.some(f => f !== R.GOLD)) h = `<h2>Such dir ${p.frei === 2 ? 'zwei Farben' : 'eine Farbe'} aus</h2>` + farbwahl(p, p.nurBlau) + glaeser(p, false);
-    else if (p.hand.length) h = `<h2>${p.hand[handWahl] === R.GOLD && [0, 1, 2].every(g => R.voll(p, g)) ? 'Leere zuerst ein volles Glas' : 'Lege deine Zuckerwürfel in die Gläser'}</h2>` + handReihe() + glaeser(p, true);
-    else h = `<h2>${[0, 1, 2].some(g => R.voll(p, g)) ? 'Ein Glas ist voll. Tippe es an!' : 'Tausche 3 Würfel gegen einen neuen'}</h2>` + glaeser(p, true);
+    else if (p.hand.length) h = `<h2>${p.hand[handWahl] === R.GOLD && [0, 1, 2].every(g => R.voll(p, g)) ? 'Leere zuerst ein volles Glas' : p.hand[handWahl] !== R.GOLD && !R.passtBlau(p, p.hand[handWahl]) ? `${R.FARBEN[p.hand[handWahl]]} passt in kein blaues Glas mehr. Leg den Stein ins grüne Tauschglas!` : 'Lege deine Zuckerwürfel in die Gläser'}</h2>` + handReihe() + glaeser(p, true);
+    else h = `<h2>${[0, 1, 2].some(g => R.voll(p, g)) ? 'Ein Glas ist voll. Tippe es an!' : 'Drei Steine im grünen Glas: Tippe es an und tausche sie gegen einen neuen!'}</h2>` + glaeser(p, true);
   }
-  if (p.chips.length && z.phase !== 'ende') h += `<p class="klein">Deine Chips (nur du siehst sie): ${p.chips.map(c => R.CHIPNAME[c.art] + ' ' + c.w).join(', ')}</p>`;
-  el.innerHTML = h;
+  el.innerHTML = h; muenzen(p);
+  // Wer dran ist, sieht gelb und leicht wackelnd, was zu tun ist
+  const tun = !tafel && (z.phase === 'aufbau' ? p.hand.length > 0 : z.phase !== 'ende' && z.spieler[z.dran] === p); el.querySelector('h2')?.classList.toggle('tun', tun);
+  const dk = spielKey + z.runde + z.phase; if (tun && z.phase !== 'aufbau' && dranTon !== dk) { dranTon = dk; ton('dran'); }
   el.querySelectorAll('.teil canvas').forEach((c, i) => maleTeil(c, R.gedreht(R.TEILE[teile[i].t], teile[i].d), true));
   const an = (s, f) => el.querySelectorAll(s).forEach(b => b.onclick = () => f(b.dataset, b));
-  an('[data-teil]', d => { if (!p.wahl) { auswahl.i = +d.teil; brett(); } });
+  el.querySelectorAll('[data-teil]').forEach(b => { b.onpointerdown = e => ziehen(e, b); b.onclick = e => { if (e.detail) return; const i = +b.dataset.teil; if (auswahl.i === i) nimm(i); else { auswahl.i = i; brett(); $('brett').querySelector(`[data-teil="${i}"]`)?.focus(); } }; }); // Tastatur: einmal wählen, nochmal legen
   an('[data-dreh]', d => { auswahl.d[+d.dreh] ^= 1; auswahl.i = +d.dreh; brett(); });
-  an('#nehmen', () => tu({ a: 'wahl', i: auswahl.i, d: auswahl.d[auswahl.i] }));
-  an('#legen', () => tu({ a: 'legen' }));
   an('#wuerfeln', () => tu({ a: 'wuerfeln' }));
+  an('#ende', heim);
   an('#nochmal', () => { const r = netz.doc.start.reihe; starten(r, r[0]); });
   an('[data-hand]', d => { handWahl = +d.hand; brett(); });
   an('[data-nimm]', d => tu({ a: p.trost ? 'trost' : 'nimm', f: +d.nimm }));
+  el.querySelectorAll('.glas:not(.geht)').forEach(b => b.onclick = () => warumNicht(p, +b.dataset.g));
   an('.glas.geht', d => {
     if ('leer' in d) tu({ a: 'leeren', g: +d.g });
     else if ('tausch' in d) tu({ a: 'tauschen' });
-    else { const f = p.hand[handWahl]; handWahl = 0; tu({ a: 'rein', f, g: +d.g }); }
+    else { const f = p.hand[handWahl]; handWahl = 0; ton('plopp', p.glas[d.g]?.length || p.gruen.length); tu({ a: 'rein', f, g: +d.g }); }
   });
 }
 function sieger() { const m = Math.max(...z.spieler.map(p => R.punkte(p))); return z.spieler.filter(p => R.punkte(p) === m).map(p => p.id); }
@@ -242,8 +514,13 @@ function tabelle() {
   const w = (p, a) => p.chips.filter(c => c.art === a).reduce((x, c) => x + c.w, 0);
   return `<h2>${titel}</h2><table><tr><th>Name</th><th>Sterne</th><th>Bronze</th><th>Silber</th><th>Gold</th><th>Punkte</th></tr>` + z.spieler.map(p =>
     `<tr class="${fertig && s.includes(p.id) ? 'sieg' : ''}"><td>${esc(name(p.id))}</td><td>${p.sterne}</td>${[0, 1, 2].map(a => `<td>${auswertung > a ? w(p, a) : '·'}</td>`).join('')}<td>${R.punkte(p, auswertung - 1)}</td></tr>`).join('') +
-    `</table>${fertig ? '<button type="button" class="gross" id="nochmal">Noch eine Runde</button>' : ''}`;
+    `</table>${fertig ? '<button type="button" class="gross" id="nochmal">Noch eine Runde</button><button type="button" class="leise" id="ende">Zum Start</button>' : ''}`;
 }
+
+// Schwebt ein Teil, reicht auch ein Tipp auf die Torte
+let tipp = null;
+$('buehne').addEventListener('pointerdown', e => { tipp = e.target.closest('button') ? null : [e.clientX, e.clientY, Date.now()]; });
+$('buehne').addEventListener('pointerup', e => { if (tipp && auswahl.i !== null && Date.now() - tipp[2] < 350 && Math.hypot(e.clientX - tipp[0], e.clientY - tipp[1]) < 10) nimm(auswahl.i); tipp = null; });
 
 // ---------- Torten im Zimmer ----------
 function modusGeaendert() {
@@ -260,14 +537,22 @@ function modusGeaendert() {
 }
 $('neuhin').onclick = () => szene.neuHinstellen();
 $('raus').onclick = () => szene.beenden();
+// Sagen, woran es wirklich liegt: Vorschau, fehlende Erlaubnis, belegt oder keine Kamera
+function kameraGrund(f) {
+  const regel = document.permissionsPolicy || document.featurePolicy;
+  if (!navigator.mediaDevices || (regel?.allowsFeature && !regel.allowsFeature('camera')) || (f?.name === 'NotAllowedError' && window.top !== window)) return 'In der Vorschau ist die Kamera gesperrt. In der App auf dem Handy geht es.';
+  if (f?.name === 'NotAllowedError') return 'Das Spiel darf die Kamera noch nicht benutzen. Erlaube sie in den Einstellungen vom Browser für diese Seite.';
+  if (f?.name === 'NotFoundError') return 'An diesem Gerät habe ich keine Kamera gefunden.';
+  return 'Die Kamera ist gerade belegt. Schließe andere Apps mit Kamera und tippe noch einmal.';
+}
 $('raum').onclick = async () => {
   const ar = await szene.kannAR();
   await anruf?.kameraFrei(); // ein Handy kann meist nur eine Kamera gleichzeitig benutzen, der Ton läuft weiter
   if (ar) { try { return await szene.starteAR(); } catch { /* weiter mit der einfachen Kamera-Ansicht */ } }
   try { await szene.starteKamera(); if (anruf?.an) await anruf.zeige(szene.raumBild()); }
-  catch { hinweis('Die Kamera ist gerade nicht frei. Bitte andere Videoanrufe beenden.'); await anruf?.kameraZurueck(); }
+  catch (f) { hinweis(kameraGrund(f)); await anruf?.kameraZurueck(); }
 };
 for (const id of ['oben', 'brett', 'werkzeug']) $(id).addEventListener('beforexrselect', e => e.preventDefault());
 setInterval(() => { if (!netz) return; if (z) kopf(); else warteraum(); }, 5000);
-window.__spiel = { get z() { return z; }, get ich() { return ich; }, tu };
+window.__spiel = { get z() { return z; }, get ich() { return ich; }, get tafel() { return tafel; }, get koenige() { return koenige; }, toene: protokoll, tu };
 startseite();
