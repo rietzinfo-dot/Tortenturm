@@ -1,0 +1,6 @@
+Alle Aufnahmen: CC0 (gemeinfrei), geladen von opengameart.org am 27.12.2026
+yeah: "Au yeah!" (opengameart.org/content/au-yeah)
+combo, makellos, gewonnen, finale: Kenney "Voiceover Pack: Fighter"
+levelup, powerup: Kenney "Voiceover Pack"
+schuetteln, wurf, muenze, muenzen, heben, legen: Kenney "Casino Audio"
+Die übrigen Töne rechnet das Spiel selbst (toene.js).
