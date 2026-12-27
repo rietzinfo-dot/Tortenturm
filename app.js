@@ -206,7 +206,7 @@ function aktualisieren() {
   if (z.phase === 'ende' && !netz.doc.fertig) { netz.doc.fertig = true; merke('tt-stand-' + code, netz.doc); } else if (z.phase !== 'ende') netz.doc.fertig = false;
   $('start').hidden = true; $('start').dataset.h = '';
   const neu = key !== spielKey;
-  if (neu) { spielKey = key; gesehen = z.ereignisse.length; fokusKey = ''; auswertung = 0; auswertungLaeuft = false; const l = z.ereignisse.findLast(q => q.sterne); koenige = l ? rundenBeste(l) : []; }
+  if (neu) { spielKey = key; gesehen = z.ereignisse.length; fokusKey = ''; auswertung = 0; auswertungLaeuft = false; koenige = []; }
   if (!szene) { szene = new Szene($('buehne'), $('app')); szene.fokus = ich; szene.beiModus = modusGeaendert; window.__szene = szene; }
   const fertig = z.phase === 'ende' && auswertung >= 4;
   szene.zeige(z.spieler.map(p => ({ id: p.id, name: name(p.id), torte: p.torte, krone: fertig && sieger().includes(p.id) })), neu);
@@ -215,7 +215,7 @@ function aktualisieren() {
   const fk = z.phase + z.runde + aktiv;
   if (fk !== fokusKey) {
     const warIch = fokusKey.endsWith(ich); fokusKey = fk; handWahl = 0;
-    if (!feiert && (aktiv === ich || neu)) szene.schaue(ich); // zurück zur eigenen Torte
+    if (aktiv === ich || neu) szene.schaue(ich); // zurück zur eigenen Torte
     if (aktiv === ich && !warIch && navigator.userActivation?.hasBeenActive) navigator.vibrate?.(60);
   }
   if (z.phase === 'ende' && !auswertungLaeuft) {
@@ -280,41 +280,19 @@ const alsZiel = l => Object.fromEntries(z.spieler.map((p, i) => [p.id, l[i]]));
 function zeigeFeld(start, stufen, wie) {
   const key = spielKey; tafel++;
   wurfSchlange = wurfSchlange.then(async () => {
-    try { await new Promise(f => setTimeout(f, 900)); if (z && key === spielKey) await spielfeld($('app'), leute(), start, stufen, { ...wie, ich, gilt: () => key === spielKey }); if (z && key === spielKey) await wie?.danach?.(key); }
+    try { await new Promise(f => setTimeout(f, 900)); if (z && key === spielKey) await spielfeld($('app'), leute(), start, stufen, { ...wie, ich, gilt: () => key === spielKey }); }
     finally { tafel--; if (z && key === spielKey) { wie?.schluss?.(); brett(); computerSpielt(); } }
   });
 }
 function rundenfeld(e) { // vorher = Stand nach der letzten Runde
   const alle = z.ereignisse.filter(q => q.sterne), vor = alle[alle.indexOf(e) - 1]?.sterne || z.spieler.map(() => 0);
-  zeigeFeld(alsZiel(vor), [{ titel: `Runde ${e.typ === 'runde' ? e.n - 1 : R.RUNDEN} geschafft!`, ziel: alsZiel(e.sterne) }], { danach: key => feiern(e, key), schluss: () => { if (e.n === R.RUNDEN) ton('finale'); } });
+  zeigeFeld(alsZiel(vor), [{ titel: `Runde ${e.typ === 'runde' ? e.n - 1 : R.RUNDEN} geschafft!`, ziel: alsZiel(e.sterne) }], { schluss: () => { if (e.n === R.RUNDEN) ton('finale'); } });
 }
-// ---------- Die Siegertorte der Runde bekommt eine Krone, dahinter fällt Konfetti ----------
-let feiert = false, koenige = [];
-// Die meisten Sterne der Runde gewinnen, bei Gleichstand entscheiden die Zuckerwürfel
-function rundenBeste(e) {
-  const alle = z.ereignisse, i = alle.indexOf(e), v = alle.slice(0, i).findLastIndex(q => q.sterne), vor = alle[v]?.sterne || e.sterne.map(() => 0);
-  const w = z.spieler.map((p, k) => (e.sterne[k] - vor[k]) * 100 + alle.slice(v + 1, i).filter(q => q.typ === 'gelegt' && q.id === p.id).reduce((s, q) => s + q.w.length, 0)), m = Math.max(...w);
-  return m > 0 ? z.spieler.filter((_, k) => w[k] === m).map(p => p.id) : [];
-}
-async function feiern(e, key) {
-  koenige = rundenBeste(e); if (!koenige.length || szene.modus !== 'normal') return void kopf();
-  feiert = true; const d = document.createElement('div'); d.className = 'feier'; d.innerHTML = '<p role="status"></p>'; document.body.append(d);
-  const n = e.typ === 'runde' ? e.n - 1 : R.RUNDEN, liste = koenige; konfetti($('buehne'), () => feiert && key === spielKey);
-  try {
-    for (const id of liste) {
-      if (!z || key !== spielKey) break;
-      const wer = id === ich ? 'Deine Torte' : `Die Torte von ${name(id)}`; d.firstChild.textContent = liste.length > 1 ? `Gleichstand! ${wer} bekommt auch eine Krone.`.replace(id === liste[0] ? ' auch' : /$^/, '') : `${wer} gewinnt Runde ${n}!`;
-      const b = d.getBoundingClientRect(), o = $('buehne').getBoundingClientRect(); d.firstChild.style.top = o.top - b.top + 8 + 'px';
-      szene.kroene(id, true); szene.schaue(id, true); kopf(); figuren[id]?.setze('jubel'); ton(id === ich ? 'yeah' : 'glitzer', 0, 500);
-      await new Promise(f => { const u = setTimeout(f, liste.length > 1 ? 3000 : 4500); d.onclick = () => { clearTimeout(u); f(); }; }); // antippen = weiter
-      szene.kroene(id, false);
-    }
-  } finally { feiert = false; d.remove(); if (z && key === spielKey) { szene.schaue(ich); kopf(); } }
-}
+let koenige = []; // wer am Ende die Krone trägt
 function endwertung() {
   const vor = z.ereignisse.filter(q => q.sterne).at(-1).sterne, bis = a => alsZiel(z.spieler.map(p => R.punkte(p, a))), extra = z.spieler.some((p, i) => p.sterne > vor[i]);
   const stufen = [['Bronze-Chips', 0], ['Silber-Chips', 1], ['Gold-Chips', 2]].map(([titel, a]) => ({ titel, ziel: bis(a) })); if (extra) stufen.unshift({ titel: 'Noch mehr Sterne', ziel: bis(-1) });
-  zeigeFeld(alsZiel(vor), stufen, { tempo: 280, nachStufe: k => { auswertung = k + (extra ? 0 : 1); aktualisieren(); }, schluss: () => { auswertung = 4; const s = koenige = sieger(); aktualisieren(); if (s.includes(ich)) { const r = z.spieler.filter(p => p.id !== ich).map(p => R.punkte(p)); ton(R.punkte(z.spieler.find(p => p.id === ich)) >= Math.max(...r) + 8 ? 'makellos' : 'gewonnen', 0, 300); } else ton('glitzer', 0, 300); szene.schaue(s.includes(ich) ? ich : s[0], true); kopf(); const key = spielKey, bis = Date.now() + 40000; konfetti($('buehne'), () => z && key === spielKey && Date.now() < bis); } });
+  zeigeFeld(alsZiel(vor), stufen, { tempo: 280, nachStufe: k => { auswertung = k + (extra ? 0 : 1); aktualisieren(); }, schluss: () => { auswertung = 4; const s = koenige = sieger(); aktualisieren(); ton('yeah', 0, 700); szene.schaue(s.includes(ich) ? ich : s[0], true); kopf(); const key = spielKey, bis = Date.now() + 40000; konfetti($('buehne'), () => z && key === spielKey && Date.now() < bis); } });
 }
 // ---------- Töne und Jubelwörter ----------
 function jubel(wort, klang, farbe) {

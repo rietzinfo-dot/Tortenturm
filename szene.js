@@ -164,13 +164,6 @@ export class Szene {
     });
     if (gewachsen) this.schaue(this.fokus);
   }
-  // Krone für die Siegertorte der Runde: fällt von oben auf die Torte, an = false nimmt sie wieder ab
-  kroene(id, an) {
-    const t = this.torten[id]; if (!t) return;
-    if (t.rund) { t.g.remove(t.rund); t.rund.traverse(q => { q.geometry?.dispose(); q.material?.dispose(); }); t.rund = null; }
-    if (!an) return; const k = t.rund = krone3D(), y = FUSS + H * t.teile.length + .001; t.g.add(k);
-    this.lauf(1.1, q => { k.position.y = y + .4 * (1 - sprung(q)); });
-  }
   leuchte(t, torte) {
     for (const v of verbindungen(torte)) for (const { e, s } of v.kette) {
       const m = new THREE.Mesh(new THREE.BoxGeometry(s.b / BREITE * B + .002, H + .001, T + .004), new THREE.MeshBasicMaterial({ color: '#fff', transparent: true, opacity: 0, depthWrite: false }));
@@ -193,7 +186,7 @@ export class Szene {
   bild(frame) {
     const dt = Math.min(this.uhr.getDelta(), .05);
     for (const a of this.anim.slice()) { a.t += dt / a.dauer; a.f(Math.min(a.t, 1)); if (a.t >= 1) { this.anim.splice(this.anim.indexOf(a), 1); a.ende?.(); } }
-    for (const t of Object.values(this.torten)) { if (t.stern) t.stern.rotation.y += dt * 1.1; if (t.rund) t.rund.rotation.y += dt * 1.1; }
+    for (const t of Object.values(this.torten)) { if (t.stern) t.stern.rotation.y += dt * 1.1; }
     if (this.modus === 'normal') {
       if (this.ziel) {
         const k = 1 - Math.exp(-dt * 5); this.orbit.target.lerp(this.ziel.c, k); this.cam.position.lerp(this.ziel.p, k);

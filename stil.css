@@ -195,9 +195,7 @@ fieldset input:focus-visible+span,button:focus-visible{outline:3px solid #0a6cff
 @keyframes jubel{0%{opacity:0;transform:scale(.2) rotate(-18deg)}14%{opacity:1;transform:scale(1.15) rotate(-5deg)}22%,75%{opacity:1;transform:scale(1) rotate(-6deg)}100%{opacity:0;transform:scale(1.1) translateY(-40px) rotate(-6deg)}}
 @media (prefers-reduced-motion:reduce){#brett h2.tun,.innen p:not(:empty){animation:none}.jubel{animation:none;transform:none}}
 
-/* ---- Siegertorte der Runde ---- */
-.feier{position:fixed;inset:0;z-index:6;cursor:pointer}
-.feier p{position:absolute;left:10px;right:10px;margin:0;padding:9px 12px;text-align:center;font:400 clamp(15px,4.6vw,24px)/1.15 Bungee,Impact,sans-serif;background:#ffe100;color:#43201f;border:3px solid #43201f;border-radius:14px;box-shadow:0 4px 0 #43201f;text-wrap:balance;animation:rein .3s}
+/* ---- Siegertorte am Ende ---- */
 .konfetti{width:100%;height:100%;pointer-events:none}
 .sp.koenig .gesicht::after{content:'👑';position:absolute;left:3px;top:1px;font-size:19px;line-height:1.2;z-index:2;filter:drop-shadow(0 1px 1px rgba(0,0,0,.4))}
 

@@ -1,6 +1,6 @@
 // Töne: freie Aufnahmen (CC0, siehe toene/QUELLEN.txt) und selbst gerechnete kurze Klänge
-const NAMEN = ['yeah', 'combo', 'makellos', 'gewonnen', 'finale', 'levelup', 'powerup', 'schuetteln', 'wurf', 'muenze', 'muenzen', 'heben', 'legen'];
-const LAUT = { yeah: .8, combo: .75, makellos: .8, gewonnen: .8, finale: .7, levelup: .7, powerup: .7, schuetteln: .5, wurf: .6, muenze: .5, muenzen: .5, heben: .35, legen: .6 };
+const NAMEN = ['yeah', 'combo', 'finale', 'levelup', 'powerup', 'schuetteln', 'wurf', 'muenze', 'muenzen', 'heben', 'legen'];
+const LAUT = { yeah: .8, combo: .75, finale: .7, levelup: .7, powerup: .7, schuetteln: .5, wurf: .6, muenze: .5, muenzen: .5, heben: .35, legen: .6 };
 let ac, summe, aus = false, leise = false; const puffer = {};
 export const protokoll = []; // die letzten Töne, für die Tests
 export const istAus = () => aus;
