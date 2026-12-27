@@ -1,6 +1,7 @@
 // Zuckerwürfel und Sterne lösen sich von den verbundenen Feldern der Torte und fliegen im Bogen zum Spieler
 import { verbindungen } from './regeln.js';
-const FALL = 950, TAKT = 150, DAUER = 700; // erst fällt das Tortenteil, dann startet alle TAKT ms ein Stück
+export const FALL = 950, JUBEL = 1550; // erst fällt das Tortenteil, dann kommen Wort und Ton, erst danach fliegen die Stücke
+const TAKT = 150, DAUER = 700;
 const warte = ms => new Promise(f => setTimeout(f, ms));
 export const ruhig = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 // Alle Stücke der Verbindungen: Würfel in derselben Reihenfolge wie in der Hand, Sterne danach. platz = [Schicht, x, Höhe 0..1]
@@ -9,11 +10,11 @@ export function stuecke(torte) {
   for (const v of verbindungen(torte)) for (const { e, s: q } of v.kette) for (let i = 0; i < q.s + q.w; i++) (i < q.s ? s : w).push({ f: i < q.s ? 's' : v.f, platz: [e, q.x + q.b / 2, (i + 1) / (q.s + q.w + 1)] });
   return [...w.map((q, nr) => ({ ...q, nr })), ...s.map((q, nr) => ({ ...q, nr }))];
 }
-export const flugzeit = n => ruhig() ? 0 : FALL + (n ? (n - 1) * TAKT + DAUER + 80 : 0);
+export const flugzeit = (n, vorher = 0) => ruhig() ? 0 : FALL + vorher + (n ? (n - 1) * TAKT + DAUER + 80 : 0);
 // von(stück) und nach(stück) geben {x, y, g} auf dem Bildschirm (g = Größe), gilt() = false bricht ab
-export async function fliege(eltern, liste, { bild, von, nach, gelandet, gilt }) {
+export async function fliege(eltern, liste, { bild, von, nach, gelandet, gilt, vorher = 0 }) {
   if (ruhig()) { liste.forEach(gelandet); return; }
-  await warte(FALL);
+  await warte(FALL + vorher);
   await Promise.all(liste.map(async (q, i) => {
     await warte(i * TAKT); if (!gilt()) return;
     const a = von(q), b = nach(q), d = document.createElement('div'); d.className = 'flieger'; d.innerHTML = bild(q.f); d.setAttribute('aria-hidden', 'true');

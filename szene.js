@@ -178,21 +178,22 @@ export class Szene {
       this.lauf(3, k => { m.material.opacity = k < .25 ? 0 : .6 * Math.abs(Math.sin((k - .25) * Math.PI * 4)); }, () => { t.g.remove(m); m.geometry.dispose(); m.material.dispose(); });
     }
   }
-  lauf(dauer, f, ende) { f(0); this.anim.push({ t: 0, dauer, f, ende }); }
+  lauf(dauer, f, ende) { f(0); this.anim.push({ t: 0, ab: performance.now(), dauer, f, ende }); }
   // Zeigt eine Torte. Im Spiel folgt die Kamera den obersten Schichten, ganz = komplette Torte
   schaue(id, ganz = false) {
     this.fokus = id; this.ganz = ganz;
     for (const [k, t] of Object.entries(this.torten)) t.g.visible = k === id;
     const oben = (this.torten[id]?.teile.length || 1) * H + FUSS + (ganz ? .13 : .012);
-    const hoch = ganz ? oben : Math.min(oben, H * 5 + .012);
-    const luft = Math.max(.5, 1 - 84 / (this.buehne.clientHeight || 400));
-    const v = Math.tan(this.cam.fov * Math.PI / 360), d = Math.max(hoch / 2 / v / luft, B * .56 / v / this.cam.aspect) + T / 2;
+    const luft = Math.max(.5, 1 - 84 / (this.buehne.clientHeight || 400)), v = Math.tan(this.cam.fov * Math.PI / 360), breit = B * .535 / v / this.cam.aspect;
+    // So groß wie möglich: die Torte füllt die ganze Breite, dazu so viele Schichten, wie dann in die Höhe passen, mindestens drei (soweit vorhanden)
+    const hoch = ganz ? oben : Math.min(oben, Math.max(H * Math.min(3, this.torten[id]?.teile.length || 1) + .03, breit * 2 * v * luft));
+    const d = Math.max(hoch / 2 / v / luft, breit) + T / 2;
     const c = new THREE.Vector3(0, oben - hoch / 2, 0);
     this.ziel = { c, p: c.clone().add(new THREE.Vector3(0, d * .13, d)) };
   }
   bild(frame) {
-    const dt = Math.min(this.uhr.getDelta(), .05);
-    for (const a of this.anim.slice()) { a.t += dt / a.dauer; a.f(Math.min(a.t, 1)); if (a.t >= 1) { this.anim.splice(this.anim.indexOf(a), 1); a.ende?.(); } }
+    const dt = Math.min(this.uhr.getDelta(), .05); // Abläufe folgen der echten Zeit, auch wenn das Handy ruckelt: Töne und Würfel hängen daran
+    for (const a of this.anim.slice()) { a.t = (performance.now() - a.ab) / 1000 / a.dauer; a.f(Math.min(a.t, 1)); if (a.t >= 1) { this.anim.splice(this.anim.indexOf(a), 1); a.ende?.(); } }
     for (const t of Object.values(this.torten)) { if (t.stern) t.stern.rotation.y += dt * 1.1; }
     if (this.modus === 'normal') {
       if (this.ziel) {

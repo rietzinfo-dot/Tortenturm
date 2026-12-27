@@ -20,8 +20,23 @@ function klang(f, ab, dauer, { form = 'triangle', laut = .25, bis = f } = {}) {
   const t = ac.currentTime + ab, o = ac.createOscillator(), g = ac.createGain(); o.type = form; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(bis, t + dauer);
   g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(laut, t + .012); g.gain.exponentialRampToValueAtTime(.0001, t + dauer); o.connect(g).connect(summe); o.start(t); o.stop(t + dauer + .02);
 }
+// Tä-tä-rä-täää: Trompeten aus drei leicht verstimmten Sägezähnen, der Klang öffnet sich beim Anblasen
+function trompete(c, ziel, f, t, dauer, laut) {
+  const g = c.createGain(), p = c.createBiquadFilter(); p.type = 'lowpass'; p.Q.value = 1.2;
+  p.frequency.setValueAtTime(f * 1.5, t); p.frequency.linearRampToValueAtTime(f * 6, t + .05); p.frequency.linearRampToValueAtTime(f * 3.6, t + dauer);
+  g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(laut, t + .028); g.gain.setValueAtTime(laut, t + dauer * .7); g.gain.exponentialRampToValueAtTime(.0001, t + dauer); p.connect(g).connect(ziel);
+  const v = c.createOscillator(), vt = c.createGain(); v.frequency.value = 5.5; vt.gain.setValueAtTime(0, t); vt.gain.linearRampToValueAtTime(dauer > .5 ? f * .009 : 0, t + dauer * .5); v.connect(vt); v.start(t); v.stop(t + dauer);
+  for (const d of [-6, 0, 7]) { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(f * .965, t); o.frequency.exponentialRampToValueAtTime(f, t + .035); o.detune.value = d; vt.connect(o.frequency); o.connect(p); o.start(t); o.stop(t + dauer); }
+}
+export function fanfare(c, ziel, t) {
+  for (const [f, ab] of [[392, 0], [523.25, .17], [659.25, .34]]) { trompete(c, ziel, f, t + ab, .15, .11); trompete(c, ziel, f / 2, t + ab, .15, .05); } // tä tä rä
+  for (const [f, l] of [[783.99, .1], [659.25, .065], [523.25, .065], [261.63, .06]]) trompete(c, ziel, f, t + .52, 1.35, l); // täää
+  const p = c.createOscillator(), g = c.createGain(); p.frequency.setValueAtTime(130, t + .52); p.frequency.exponentialRampToValueAtTime(62, t + .9); g.gain.setValueAtTime(.5, t + .52); g.gain.exponentialRampToValueAtTime(.0001, t + 1.1); p.connect(g).connect(ziel); p.start(t + .52); p.stop(t + 1.12); // Pauke
+}
+export const FANFARE = 1900; // ms
 const TONLEITER = [523, 587, 659, 784, 880, 1047, 1175, 1319, 1568, 1760];
 const KLANG = {
+  fanfare: () => fanfare(ac, summe, ac.currentTime + .03),
   dran: () => { klang(659, 0, .14); klang(988, .11, .26); },
   plopp: n => klang(TONLEITER[n % 5] * .5, 0, .13, { form: 'sine', laut: .4, bis: TONLEITER[n % 5] }),
   schritt: n => klang(TONLEITER[Math.min(n, 9)], 0, .13, { form: 'square', laut: .07 }),

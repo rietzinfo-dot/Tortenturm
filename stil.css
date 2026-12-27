@@ -191,7 +191,7 @@ fieldset input:focus-visible+span,button:focus-visible{outline:3px solid #0a6cff
 #brett h2.tun{margin:3px 6px 13px!important;height:auto;min-height:40px}.innen p:not(:empty){min-height:0;padding:5px 6px}
 @keyframes wink{0%,55%,100%{transform:rotate(0)}8%,28%{transform:rotate(-1.3deg) scale(1.015)}18%,38%{transform:rotate(1.3deg) scale(1.015)}46%{transform:rotate(-.5deg)}}
 /* ---- Jubelwörter ---- */
-.jubel{position:absolute;z-index:3;left:0;right:0;top:34%;text-align:center;pointer-events:none;font:400 clamp(38px,13.5vw,84px)/1 Bungee,Impact,sans-serif;color:var(--j);-webkit-text-stroke:9px #fff;paint-order:stroke fill;filter:drop-shadow(0 4px 0 #43201f);animation:jubel 1.9s .4s both}
+.jubel{position:absolute;z-index:3;left:0;right:0;top:34%;text-align:center;pointer-events:none;font:400 clamp(38px,13.5vw,84px)/1 Bungee,Impact,sans-serif;color:var(--j);-webkit-text-stroke:9px #fff;paint-order:stroke fill;filter:drop-shadow(0 4px 0 #43201f);animation:jubel 1.5s both}
 @keyframes jubel{0%{opacity:0;transform:scale(.2) rotate(-18deg)}14%{opacity:1;transform:scale(1.15) rotate(-5deg)}22%,75%{opacity:1;transform:scale(1) rotate(-6deg)}100%{opacity:0;transform:scale(1.1) translateY(-40px) rotate(-6deg)}}
 @media (prefers-reduced-motion:reduce){#brett h2.tun,.innen p:not(:empty){animation:none}.jubel{animation:none;transform:none}}
 
@@ -206,3 +206,12 @@ fieldset input:focus-visible+span,button:focus-visible{outline:3px solid #0a6cff
 .flieger{position:fixed;left:0;top:0;z-index:6;pointer-events:none;filter:drop-shadow(0 6px 5px rgba(67,32,31,.35))}
 .zw.kommt{visibility:hidden}
 .reihe.fremd{min-height:54px}
+
+/* ---- Du bist dran: flache Karten, große Torte ---- */
+@media (orientation:portrait){
+body.ichdran .sp .gesicht{height:min(calc(29dvh - 44px),82px)}
+body.ichdran #ruf{height:24px;font-size:12px}
+body.ichdran .gesicht .figur{height:128px;bottom:-34px}
+body.ichdran .gesicht:has(#ruf) .figur{height:112px;bottom:0}
+body.ichdran .gesicht .blase{display:none}
+}

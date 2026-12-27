@@ -6,8 +6,8 @@ import { FIGUREN, Figur, vorladen } from './figuren.js';
 import { spielfeld } from './spielfeld.js';
 import { naechsterZug, teilWert } from './computer.js';
 import { konfetti } from './konfetti.js';
-import { fliege, stuecke, flugzeit } from './flug.js';
-import { ton, schalte, istAus, imAnruf, protokoll } from './toene.js';
+import { fliege, stuecke, flugzeit, ruhig, FALL, JUBEL } from './flug.js';
+import { ton, FANFARE, schalte, istAus, imAnruf, protokoll } from './toene.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -33,6 +33,7 @@ function appKnopf() { // iPhones bieten das Installieren nicht selbst an, dort s
   b.onclick = async () => { if (anbieten) { anbieten.prompt(); await anbieten.userChoice; anbieten = null; return appKnopf(); } b.textContent = 'Auf „Teilen“ tippen, dann „Zum Home-Bildschirm“'; };
 }
 function startseite() {
+  document.body.classList.remove('ichdran');
   vorladen();
   const h = location.hash.slice(1);
   code = h.toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -235,7 +236,7 @@ function ziehe(wer, a) {
 }
 function melde(e) {
   const du = e.id === ich, n = e.id && (du ? 'Du' : name(e.id)), v = (a, b) => du ? a : b;
-  let t = ''; mimik(e); toenen(e); if (e.typ === 'gelegt') { schlange.length = 0; document.querySelectorAll('#meldungen .meldung:not(.hinweis)').forEach(q => q.remove()); fliegen(e); } // freie Sicht auf das fallende Teil
+  let t = ''; const wort = e.typ === 'gelegt' && lob(e), vorher = wort ? JUBEL : 0; mimik(e); toenen(e, wort); if (e.typ === 'gelegt') { schlange.length = 0; document.querySelectorAll('#meldungen .meldung:not(.hinweis)').forEach(q => q.remove()); fliegen(e, vorher); } // freie Sicht auf das fallende Teil
   if (e.sterne) rundenfeld(e);
   if (e.typ === 'wurf') return void wuerfeln(e);
   if (e.typ === 'gelegt') {
@@ -247,7 +248,7 @@ function melde(e) {
   else if (e.typ === 'gold') t = `${n} ${v('hast', 'hat')} ${e.n || 'keine'} goldene${e.n === 1 ? 'n' : ''} Zuckerwürfel auf der Torte`;
   if (!t) return;
   const zeigen = () => { schlange.push(t); if (!meldungLaeuft) naechsteMeldung(); };
-  if (e.typ === 'gelegt') setTimeout(zeigen, flugzeit(e.w.length + e.s)); else zeigen(); // erst fliegen lassen, dann sagen, was es gab
+  if (e.typ === 'gelegt') setTimeout(zeigen, flugzeit(e.w.length + e.s, vorher)); else zeigen(); // erst fliegen lassen, dann sagen, was es gab
 }
 // immer nur eine Meldung, damit die oberste Tortenschicht frei bleibt
 const schlange = []; let meldungLaeuft = false;
@@ -278,12 +279,13 @@ function wuerfeln(e) {
 // ---------- Zuckerwürfel fliegen von der Torte in die Leiste ----------
 let flug = null; // { id, da: gelandete Würfel, sterne: noch unterwegs }
 const spring = b => b?.animate([{ scale: 1 }, { scale: 1.35 }, { scale: 1 }], { duration: 260 });
-async function fliegen(e) {
+async function fliegen(e, vorher) {
   const p = z.spieler.find(q => q.id === e.id), alle = z.ereignisse, nr = alle.slice(0, alle.indexOf(e) + 1).filter(q => q.typ === 'gelegt' && q.id === e.id).length;
   const l = stuecke(p.torte.slice(0, nr + 1)), f = flug = { id: e.id, da: 0, sterne: e.s }, karte = () => [...$('oben').children].find(q => q.dataset.id === e.id);
   if (szene.modus === 'normal') szene.schaue(e.id); // die Torte zeigen, auf die gelegt wird
   const mitte = (b, g) => { const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, g: g || r.width }; };
   await fliege($('app'), l, {
+    vorher,
     gilt: () => flug === f && !!z, bild: q => q === 's' ? STERN : wuerfelBild(q), von: q => szene.stelle(e.id, q.platz),
     nach: q => { const b = q.f !== 's' && $('brett').querySelector(`.reihe [data-platz="${q.nr}"] svg`); return b ? mitte(b) : mitte(karte()?.querySelector('.pkt') || $('oben'), 26); },
     gelandet: q => {
@@ -314,22 +316,21 @@ let koenige = []; // wer am Ende die Krone trägt
 function endwertung() {
   const vor = z.ereignisse.filter(q => q.sterne).at(-1).sterne, bis = a => alsZiel(z.spieler.map(p => R.punkte(p, a))), extra = z.spieler.some((p, i) => p.sterne > vor[i]);
   const stufen = [['Bronze-Chips', 0], ['Silber-Chips', 1], ['Gold-Chips', 2]].map(([titel, a]) => ({ titel, ziel: bis(a) })); if (extra) stufen.unshift({ titel: 'Noch mehr Sterne', ziel: bis(-1) });
-  zeigeFeld(alsZiel(vor), stufen, { tempo: 280, nachStufe: k => { auswertung = k + (extra ? 0 : 1); aktualisieren(); }, schluss: () => { auswertung = 4; const s = koenige = sieger(); aktualisieren(); ton('yeah', 0, 700); szene.schaue(s.includes(ich) ? ich : s[0], true); kopf(); const key = spielKey, bis = Date.now() + 40000; konfetti($('buehne'), () => z && key === spielKey && Date.now() < bis); } });
+  zeigeFeld(alsZiel(vor), stufen, { tempo: 280, nachStufe: k => { auswertung = k + (extra ? 0 : 1); aktualisieren(); }, schluss: () => { auswertung = 4; const s = koenige = sieger(); aktualisieren(); ton('fanfare'); setTimeout(() => z?.phase === 'ende' && ton('yeah'), FANFARE); szene.schaue(s.includes(ich) ? ich : s[0], true); kopf(); const key = spielKey, bis = Date.now() + 40000; konfetti($('buehne'), () => z && key === spielKey && Date.now() < bis); } });
 }
 // ---------- Töne und Jubelwörter ----------
 function jubel(wort, klang, farbe) {
-  ton(klang, 0, 450); $('buehne').querySelector('.jubel')?.remove();
-  const d = document.createElement('div'); d.className = 'jubel'; d.style.setProperty('--j', farbe); d.textContent = wort; d.setAttribute('aria-hidden', 'true'); $('buehne').append(d); setTimeout(() => d.remove(), 2300);
+  ton(klang); $('buehne').querySelector('.jubel')?.remove();
+  const d = document.createElement('div'); d.className = 'jubel'; d.style.setProperty('--j', farbe); d.textContent = wort; d.setAttribute('aria-hidden', 'true'); $('buehne').append(d); setTimeout(() => d.remove(), JUBEL + 50);
 }
-function toenen(e) {
+// Welches Jubelwort bekommt dieser Zug? Nur für den eigenen Zug
+function lob(e) { const n = e.w.length + e.s * 2; return e.id !== ich ? null : n >= 7 ? ['Combo!', 'combo', '#ff0080'] : n >= 5 ? ['Oh yeah!', 'yeah', '#ff6a00'] : n >= 3 && bestes ? ['Level up!', 'levelup', '#0a8f3c'] : null; }
+function toenen(e, wort) {
   const du = e.id === ich;
   if (e.typ === 'gelegt') {
-    ton('bums', 0, 330); ton('legen', 0, 330); const n = e.w.length + e.s * 2, super_ = bestes; if (!du) return; bestes = false;
-    setTimeout(() => {
-    if (n >= 7) jubel('Combo!', 'combo', '#ff0080'); else if (n >= 5) jubel('Oh yeah!', 'yeah', '#ff6a00'); else if (n >= 3 && super_) jubel('Level up!', 'levelup', '#0a8f3c');
-    else if (n) ton('glitzer', 0, 450); else ton('schade', 0, 450);
-    }, Math.max(0, flugzeit(e.w.length + e.s) - 450));
-  } else if (e.typ === 'chip') { ton(du ? 'muenzen' : 'muenze'); if (du) ton('glitzer', 0, 120); if (du && e.art === 2) jubel('Power up!', 'powerup', '#b57b00'); }
+    ton('bums', 0, 330); ton('legen', 0, 330); if (!du) return; bestes = false;
+    const key = spielKey; setTimeout(() => { if (!z || key !== spielKey) return; if (wort) jubel(...wort); else ton(e.w.length + e.s ? 'glitzer' : 'schade'); }, ruhig() ? 0 : FALL - 100);
+  } else if (e.typ === 'chip') { ton(du ? 'muenzen' : 'muenze'); if (du) ton('glitzer', 0, 120); if (du && e.art === 2) setTimeout(() => jubel('Power up!', 'powerup', '#b57b00'), 400); }
 }
 // ---------- Mimik der Computergegner ----------
 const figuren = {};
@@ -460,6 +461,8 @@ function muenzen(p) {
 function brett() {
   if (zieht) return; // während des Ziehens nichts austauschen
   const p = z.spieler.find(q => q.id === ich), el = $('brett');
+  // Wer dran ist, braucht Platz für die eigene Torte: oben werden die Karten flach
+  document.body.classList.toggle('ichdran', !tafel && (z.phase === 'legen' || z.phase === 'gold') && z.spieler[z.dran] === p && (!flug || flug.id === ich));
   let h = '', teile = [];
   if (rollt && z.spieler[z.dran]?.id === ich && z.phase !== 'ende') { el.innerHTML = '<h2>Der Würfel rollt …</h2>' + glaeser(p, false); return; }
   const kommt = (q, i) => flug?.id === q.id && i >= flug.da ? 'kommt' : ''; // noch in der Luft
@@ -483,7 +486,7 @@ function brett() {
     if (a !== p) {
       h = `<h2>${esc(name(a.id))} ist dran</h2>`;
       h += `<div class="reihe fremd">${a.hand.map((f, i) => `<span class="zw ${kommt(a, i)}" data-platz="${i}">${wuerfelBild(f)}</span>`).join('')}</div>` + glaeser(a, false);
-    } else if (flug?.id === ich) h = `<h2>${p.hand.length ? 'Deine Zuckerwürfel kommen!' : 'Mal sehen, was es gibt …'}</h2>` + (p.hand.length ? handReihe() : '') + glaeser(p, false);
+    } else if (flug?.id === ich) h = `<h2>${p.hand.length ? 'Gleich kommen deine Zuckerwürfel!' : 'Mal sehen, was es gibt …'}</h2>` + (p.hand.length ? handReihe() : '') + glaeser(p, false);
     else if (p.wurf) h = `<h2>Goldglas voll! Du darfst würfeln.</h2><button type="button" id="wuerfeln" aria-label="Würfeln"><span>${wuerfelHtml()}</span>Tippe auf den Würfel!</button>` + glaeser(p, false);
     else if (p.trost) h = '<h2>Nichts verbunden. Nimm dir einen Trostwürfel fürs grüne Glas.</h2>' + farbwahl(p, false) + glaeser(p, false);
     else if (p.frei && !p.hand.some(f => f !== R.GOLD)) h = `<h2>Such dir ${p.frei === 2 ? 'zwei Farben' : 'eine Farbe'} aus</h2>` + farbwahl(p, p.nurBlau) + glaeser(p, false);
