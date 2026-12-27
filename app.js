@@ -209,7 +209,7 @@ function aktualisieren() {
   $('start').hidden = true; $('start').dataset.h = '';
   const neu = key !== spielKey;
   if (neu) { spielKey = key; gesehen = z.ereignisse.length; fokusKey = ''; flug = null; auswertung = 0; auswertungLaeuft = false; koenige = []; }
-  if (!szene) { szene = new Szene($('buehne'), $('app')); szene.fokus = ich; szene.beiModus = modusGeaendert; window.__szene = szene; }
+  if (!szene) { szene = new Szene($('buehne'), $('app')); szene.fokus = ich; const kopfhoehe = () => { const o = $('oben'), h = getComputedStyle(o).position === 'absolute' ? o.offsetHeight : 0; $('app').style.setProperty('--oben', h + 'px'); szene.oben = h; szene.groesse(); }; new ResizeObserver(kopfhoehe).observe($('oben')); kopfhoehe(); szene.beiModus = modusGeaendert; window.__szene = szene; }
   const fertig = z.phase === 'ende' && auswertung >= 4;
   szene.zeige(z.spieler.map(p => ({ id: p.id, name: name(p.id), torte: p.torte, krone: fertig && sieger().includes(p.id) })), neu);
   for (; gesehen < z.ereignisse.length; gesehen++) melde(z.ereignisse[gesehen]);

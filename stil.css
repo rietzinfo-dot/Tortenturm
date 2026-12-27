@@ -215,3 +215,13 @@ body.ichdran .gesicht .figur{height:128px;bottom:-34px}
 body.ichdran .gesicht:has(#ruf) .figur{height:112px;bottom:0}
 body.ichdran .gesicht .blase{display:none}
 }
+
+/* ---- Mitspielerfenster schweben frei über der Bühne ---- */
+@media not all and (orientation:landscape) and (max-height:520px){
+#app{position:relative}
+#oben{position:absolute;left:0;right:0;top:0;background:none;pointer-events:none}
+.sp{pointer-events:auto;box-shadow:0 4px 12px rgba(67,32,31,.22)}
+#meldungen{top:calc(var(--oben,0px) + 6px)}
+.jubel{top:calc(var(--oben,0px) + 14%)}
+.wurf{padding-top:var(--oben,0px)}
+}

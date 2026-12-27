@@ -95,7 +95,7 @@ const fussProfil = [[0, 0], [.075, 0], [.078, .006], [.04, .014], [.026, .03], [
 
 export class Szene {
   constructor(buehne, overlay) {
-    this.buehne = buehne; this.overlay = overlay; this.torten = {}; this.fokus = null; this.modus = 'normal'; this.beiModus = () => {};
+    this.buehne = buehne; this.overlay = overlay; this.oben = 0; this.torten = {}; this.fokus = null; this.modus = 'normal'; this.beiModus = () => {};
     const r = this.r = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
     r.setPixelRatio(Math.min(devicePixelRatio, 2)); r.toneMapping = THREE.NoToneMapping; r.xr.enabled = true;
     buehne.prepend(r.domElement);
@@ -120,7 +120,9 @@ export class Szene {
   groesse() {
     if (this.r.xr.isPresenting) return;
     const w = this.buehne.clientWidth || 1, h = this.buehne.clientHeight || 1;
-    this.r.setSize(w, h); this.cam.aspect = w / h; this.cam.updateProjectionMatrix();
+    // Die Bühne reicht hinter die Mitspielerfenster. Gerechnet wird mit der freien Höhe darunter, gezeichnet wird bis ganz oben
+    const frei = this.frei = Math.max(120, h - this.oben);
+    this.r.setSize(w, h); this.cam.aspect = w / frei; this.cam.setViewOffset(w, frei, 0, frei - h, w, h);
     if (this.modus === 'normal') this.schaue(this.fokus, this.ganz);
     this.r.render(this.s, this.cam); // sofort neu zeichnen, sonst ist die Torte beim Größenwechsel kurz weg
   }
@@ -183,8 +185,8 @@ export class Szene {
   schaue(id, ganz = false) {
     this.fokus = id; this.ganz = ganz;
     for (const [k, t] of Object.entries(this.torten)) t.g.visible = k === id;
-    const oben = (this.torten[id]?.teile.length || 1) * H + FUSS + (ganz ? .13 : .012);
-    const luft = Math.max(.5, 1 - 84 / (this.buehne.clientHeight || 400)), v = Math.tan(this.cam.fov * Math.PI / 360), breit = B * .535 / v / this.cam.aspect;
+    const oben = (this.torten[id]?.teile.length || 1) * H + FUSS + (ganz ? .15 : .012);
+    const luft = Math.max(.5, 1 - 84 / (this.frei || 400)), v = Math.tan(this.cam.fov * Math.PI / 360), breit = B * .535 / v / this.cam.aspect;
     // So groß wie möglich: die Torte füllt die ganze Breite, dazu so viele Schichten, wie dann in die Höhe passen, mindestens drei (soweit vorhanden)
     const hoch = ganz ? oben : Math.min(oben, Math.max(H * Math.min(3, this.torten[id]?.teile.length || 1) + .03, breit * 2 * v * luft));
     const d = Math.max(hoch / 2 / v / luft, breit) + T / 2;
