@@ -201,3 +201,8 @@ fieldset input:focus-visible+span,button:focus-visible{outline:3px solid #0a6cff
 
 #alsapp{background:#ffe100;color:#43201f;border:2px solid #43201f;border-radius:12px;padding:11px;font-weight:800;font-size:16px}#alsapp[hidden]{display:none}
 .recht{color:#6b4a45;font-size:14px;text-align:center;padding:8px;text-decoration:underline}
+
+/* ---- Fliegende Zuckerwürfel ---- */
+.flieger{position:fixed;left:0;top:0;z-index:6;pointer-events:none;filter:drop-shadow(0 6px 5px rgba(67,32,31,.35))}
+.zw.kommt{visibility:hidden}
+.reihe.fremd{min-height:54px}

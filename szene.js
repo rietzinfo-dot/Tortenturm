@@ -149,7 +149,7 @@ export class Szene {
         const e = t.teile.length, q = baueTeil3D(p.torte[e]), y = FUSS + H * (e + .5);
         q.position.y = y; t.g.add(q); t.teile.push(q); if (p.id === this.fokus) gewachsen = true;
         if (!sofort && e > 0) {
-          q.position.y = y + .35; this.lauf(.75, k => { q.position.y = y + .35 * (1 - sprung(k)); });
+          q.position.y = y + .35; this.lauf(.8, k => { q.position.y = y + .35 * (1 - sprung(k)); q.rotation.z = .16 * Math.max(0, 1 - k * 2.75); }); // schwebt schräg heran und setzt gerade auf
           this.leuchte(t, p.torte.slice(0, e + 1));
         }
       }
@@ -163,6 +163,13 @@ export class Szene {
       }
     });
     if (gewachsen) this.schaue(this.fokus);
+  }
+  // Wo ein Feld der Torte auf dem Bildschirm liegt: platz = [Schicht, x, Höhe 0..1]
+  stelle(id, [e, x, h]) {
+    const r = this.buehne.getBoundingClientRect(), t = this.torten[id]; if (!t || this.modus === 'ar') return { x: r.left + r.width / 2, y: r.top + r.height / 2, g: 20 };
+    this.cam.updateMatrixWorld(); t.g.updateWorldMatrix(true, false);
+    const p = t.g.localToWorld(new THREE.Vector3(weltX(x), FUSS + H * (e + 1 - h), T / 2)), q = p.clone().add(new THREE.Vector3(0, .0124, 0)); p.project(this.cam); q.project(this.cam);
+    const rand = (v, a, b) => Math.min(b, Math.max(a, v)); return { x: r.left + rand((p.x + 1) / 2, .03, .97) * r.width, y: r.top + rand((1 - p.y) / 2, .03, .97) * r.height, g: rand((q.y - p.y) / 2 * r.height, 10, 40) };
   }
   leuchte(t, torte) {
     for (const v of verbindungen(torte)) for (const { e, s } of v.kette) {

@@ -6,6 +6,7 @@ import { FIGUREN, Figur, vorladen } from './figuren.js';
 import { spielfeld } from './spielfeld.js';
 import { naechsterZug, teilWert } from './computer.js';
 import { konfetti } from './konfetti.js';
+import { fliege, stuecke, flugzeit } from './flug.js';
 import { ton, schalte, istAus, imAnruf, protokoll } from './toene.js';
 
 const $ = id => document.getElementById(id);
@@ -106,9 +107,9 @@ function computerSpielt() {
   clearTimeout(denkt); denkt = 0;
   if (!z || tafel || !netz.doc.spieler[ich]?.chef) return;
   const dran = z.spieler.find(p => netz.doc.spieler[p.id]?.bot && naechsterZug(z, p, 1, () => 0)); if (!dran) return;
-  const ms = rollt ? 500 : z.phase === 'aufbau' ? 250 : !dran.gelegt ? 1300 + Math.random() * 600 : dran.wurf ? 1300 : dran.hand.length ? 420 : 800;
+  const ms = rollt || flug ? 300 : z.phase === 'aufbau' ? 250 : !dran.gelegt ? 1300 + Math.random() * 600 : dran.wurf ? 1300 : dran.hand.length ? 420 : 800;
   denkt = setTimeout(() => {
-    if (rollt) return computerSpielt();
+    if (rollt || flug) return computerSpielt();
     const s = netz.doc.spieler[dran.id], p = z?.spieler.find(q => q.id === dran.id); if (!p || !s?.bot) return;
     const a = naechsterZug(z, p, FIGUREN[s.fig].schlau); if (a) ziehe(dran.id, a);
   }, ms);
@@ -206,7 +207,7 @@ function aktualisieren() {
   if (z.phase === 'ende' && !netz.doc.fertig) { netz.doc.fertig = true; merke('tt-stand-' + code, netz.doc); } else if (z.phase !== 'ende') netz.doc.fertig = false;
   $('start').hidden = true; $('start').dataset.h = '';
   const neu = key !== spielKey;
-  if (neu) { spielKey = key; gesehen = z.ereignisse.length; fokusKey = ''; auswertung = 0; auswertungLaeuft = false; koenige = []; }
+  if (neu) { spielKey = key; gesehen = z.ereignisse.length; fokusKey = ''; flug = null; auswertung = 0; auswertungLaeuft = false; koenige = []; }
   if (!szene) { szene = new Szene($('buehne'), $('app')); szene.fokus = ich; szene.beiModus = modusGeaendert; window.__szene = szene; }
   const fertig = z.phase === 'ende' && auswertung >= 4;
   szene.zeige(z.spieler.map(p => ({ id: p.id, name: name(p.id), torte: p.torte, krone: fertig && sieger().includes(p.id) })), neu);
@@ -215,7 +216,7 @@ function aktualisieren() {
   const fk = z.phase + z.runde + aktiv;
   if (fk !== fokusKey) {
     const warIch = fokusKey.endsWith(ich); fokusKey = fk; handWahl = 0;
-    if (aktiv === ich || neu) szene.schaue(ich); // zurück zur eigenen Torte
+    if ((aktiv === ich && !flug) || neu) szene.schaue(ich); // zurück zur eigenen Torte
     if (aktiv === ich && !warIch && navigator.userActivation?.hasBeenActive) navigator.vibrate?.(60);
   }
   if (z.phase === 'ende' && !auswertungLaeuft) {
@@ -234,7 +235,7 @@ function ziehe(wer, a) {
 }
 function melde(e) {
   const du = e.id === ich, n = e.id && (du ? 'Du' : name(e.id)), v = (a, b) => du ? a : b;
-  let t = ''; mimik(e); toenen(e);
+  let t = ''; mimik(e); toenen(e); if (e.typ === 'gelegt') { schlange.length = 0; document.querySelectorAll('#meldungen .meldung:not(.hinweis)').forEach(q => q.remove()); fliegen(e); } // freie Sicht auf das fallende Teil
   if (e.sterne) rundenfeld(e);
   if (e.typ === 'wurf') return void wuerfeln(e);
   if (e.typ === 'gelegt') {
@@ -245,7 +246,8 @@ function melde(e) {
   else if (e.typ === 'goldphase') t = 'Alle Torten sind fertig. Jetzt kommen die goldenen Zuckerwürfel!';
   else if (e.typ === 'gold') t = `${n} ${v('hast', 'hat')} ${e.n || 'keine'} goldene${e.n === 1 ? 'n' : ''} Zuckerwürfel auf der Torte`;
   if (!t) return;
-  schlange.push(t); if (!meldungLaeuft) naechsteMeldung();
+  const zeigen = () => { schlange.push(t); if (!meldungLaeuft) naechsteMeldung(); };
+  if (e.typ === 'gelegt') setTimeout(zeigen, flugzeit(e.w.length + e.s)); else zeigen(); // erst fliegen lassen, dann sagen, was es gab
 }
 // immer nur eine Meldung, damit die oberste Tortenschicht frei bleibt
 const schlange = []; let meldungLaeuft = false;
@@ -273,6 +275,26 @@ function wuerfeln(e) {
     setTimeout(() => { d.remove(); rollt--; if (z) { brett(); computerSpielt(); } fertig(); }, 2700);
   }));
 }
+// ---------- Zuckerwürfel fliegen von der Torte in die Leiste ----------
+let flug = null; // { id, da: gelandete Würfel, sterne: noch unterwegs }
+const spring = b => b?.animate([{ scale: 1 }, { scale: 1.35 }, { scale: 1 }], { duration: 260 });
+async function fliegen(e) {
+  const p = z.spieler.find(q => q.id === e.id), alle = z.ereignisse, nr = alle.slice(0, alle.indexOf(e) + 1).filter(q => q.typ === 'gelegt' && q.id === e.id).length;
+  const l = stuecke(p.torte.slice(0, nr + 1)), f = flug = { id: e.id, da: 0, sterne: e.s }, karte = () => [...$('oben').children].find(q => q.dataset.id === e.id);
+  if (szene.modus === 'normal') szene.schaue(e.id); // die Torte zeigen, auf die gelegt wird
+  const mitte = (b, g) => { const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, g: g || r.width }; };
+  await fliege($('app'), l, {
+    gilt: () => flug === f && !!z, bild: q => q === 's' ? STERN : wuerfelBild(q), von: q => szene.stelle(e.id, q.platz),
+    nach: q => { const b = q.f !== 's' && $('brett').querySelector(`.reihe [data-platz="${q.nr}"] svg`); return b ? mitte(b) : mitte(karte()?.querySelector('.pkt') || $('oben'), 26); },
+    gelandet: q => {
+      if (q.f === 's') { f.sterne--; kopf(); spring(karte()?.querySelector('.pkt')); ton('schritt', 5 + q.nr); return; }
+      f.da++; const b = $('brett').querySelector(`.reihe [data-platz="${q.nr}"]`); b?.classList.remove('kommt'); spring(b); ton('plopp', q.nr);
+    }
+  });
+  if (flug !== f) return; flug = null; if (!z) return;
+  if (z.phase !== 'ende' && !tafel && (z.phase === 'aufbau' || z.spieler[z.dran].id === ich) && szene.modus === 'normal') szene.schaue(ich);
+  kopf(); brett(); computerSpielt();
+}
 // ---------- Spielfeld nach jeder Runde ----------
 let tafel = 0; // solange es zu sehen ist, wartet das Spiel auf diesem Handy
 const leute = () => z.spieler.map(p => { const s = netz.doc.spieler[p.id]; return { id: p.id, name: name(p.id), fig: s?.bot ? s.fig : undefined }; });
@@ -280,7 +302,7 @@ const alsZiel = l => Object.fromEntries(z.spieler.map((p, i) => [p.id, l[i]]));
 function zeigeFeld(start, stufen, wie) {
   const key = spielKey; tafel++;
   wurfSchlange = wurfSchlange.then(async () => {
-    try { await new Promise(f => setTimeout(f, 900)); if (z && key === spielKey) await spielfeld($('app'), leute(), start, stufen, { ...wie, ich, gilt: () => key === spielKey }); }
+    try { await new Promise(f => setTimeout(f, 900)); while (flug && key === spielKey) await new Promise(f => setTimeout(f, 100)); if (z && key === spielKey) await spielfeld($('app'), leute(), start, stufen, { ...wie, ich, gilt: () => key === spielKey }); }
     finally { tafel--; if (z && key === spielKey) { wie?.schluss?.(); brett(); computerSpielt(); } }
   });
 }
@@ -303,8 +325,10 @@ function toenen(e) {
   const du = e.id === ich;
   if (e.typ === 'gelegt') {
     ton('bums', 0, 330); ton('legen', 0, 330); const n = e.w.length + e.s * 2, super_ = bestes; if (!du) return; bestes = false;
+    setTimeout(() => {
     if (n >= 7) jubel('Combo!', 'combo', '#ff0080'); else if (n >= 5) jubel('Oh yeah!', 'yeah', '#ff6a00'); else if (n >= 3 && super_) jubel('Level up!', 'levelup', '#0a8f3c');
     else if (n) ton('glitzer', 0, 450); else ton('schade', 0, 450);
+    }, Math.max(0, flugzeit(e.w.length + e.s) - 450));
   } else if (e.typ === 'chip') { ton(du ? 'muenzen' : 'muenze'); if (du) ton('glitzer', 0, 120); if (du && e.art === 2) jubel('Power up!', 'powerup', '#b57b00'); }
 }
 // ---------- Mimik der Computergegner ----------
@@ -345,7 +369,7 @@ function kopf() {
     const dran = p && ((z.phase === 'legen' || z.phase === 'gold') ? z.dran === i : z.phase === 'aufbau' && p.hand.length > 0);
     b.classList.toggle('dran', !!dran); b.classList.toggle('weg', !on); b.classList.toggle('koenig', !!z && koenige.includes(id)); b.classList.toggle('gezeigt', !!z && szene?.fokus === id);
     b.querySelector('b').textContent = name(id);
-    b.querySelector('.pkt').innerHTML = !p ? '' : `★${p.sterne} ` + [0, 1, 2].map(a => { const k = p.chips.filter(q => q.art === a).length; return k ? `<i style="color:${['#a5501f', '#66727c', '#946a00'][a]}">●${k}</i>` : ''; }).join(' ');
+    b.querySelector('.pkt').innerHTML = !p ? '' : `★${p.sterne - (flug?.id === id ? flug.sterne : 0)} ` + [0, 1, 2].map(a => { const k = p.chips.filter(q => q.art === a).length; return k ? `<i style="color:${['#a5501f', '#66727c', '#946a00'][a]}">●${k}</i>` : ''; }).join(' ');
     if (bot) { b.querySelector('em').textContent = ''; const f = figuren[id]; f.ruhe(z?.phase === 'ende' && auswertung >= 4 ? (sieger().includes(id) ? 'jubel' : 'traurig') : dran ? 'denkt' : 'normal'); return; }
     b.querySelector('video')?.classList.toggle('leer', !b.querySelector('video').videoWidth);
     const st = anruf ? anruf.status(id) : 'aus', v = b.querySelector('video');
@@ -438,7 +462,8 @@ function brett() {
   const p = z.spieler.find(q => q.id === ich), el = $('brett');
   let h = '', teile = [];
   if (rollt && z.spieler[z.dran]?.id === ich && z.phase !== 'ende') { el.innerHTML = '<h2>Der Würfel rollt …</h2>' + glaeser(p, false); return; }
-  const handReihe = () => '<div class="reihe">' + p.hand.map((f, i) => `<button type="button" class="zw ${i === handWahl ? 'an' : ''}" data-hand="${i}">${wuerfelBild(f)}</button>`).join('') + '</div>';
+  const kommt = (q, i) => flug?.id === q.id && i >= flug.da ? 'kommt' : ''; // noch in der Luft
+  const handReihe = () => '<div class="reihe">' + p.hand.map((f, i) => `<button type="button" class="zw ${i === handWahl && !flug ? 'an' : ''} ${kommt(p, i)}" data-platz="${i}" data-hand="${i}">${wuerfelBild(f)}</button>`).join('') + '</div>';
   if (handWahl >= p.hand.length) handWahl = 0;
   const fehlt = q => z.spieler.filter(q).map(s => esc(name(s.id))).join(' und ');
   if (z.phase === 'aufbau') {
@@ -457,8 +482,9 @@ function brett() {
     const a = z.spieler[z.dran];
     if (a !== p) {
       h = `<h2>${esc(name(a.id))} ist dran</h2>`;
-      h += glaeser(a, false) + `<p class="klein">Das sind die Gläser von ${esc(name(a.id))}.</p>`;
-    } else if (p.wurf) h = `<h2>Goldglas voll! Du darfst würfeln.</h2><button type="button" id="wuerfeln" aria-label="Würfeln"><span>${wuerfelHtml()}</span>Tippe auf den Würfel!</button>` + glaeser(p, false);
+      h += `<div class="reihe fremd">${a.hand.map((f, i) => `<span class="zw ${kommt(a, i)}" data-platz="${i}">${wuerfelBild(f)}</span>`).join('')}</div>` + glaeser(a, false);
+    } else if (flug?.id === ich) h = `<h2>${p.hand.length ? 'Deine Zuckerwürfel kommen!' : 'Mal sehen, was es gibt …'}</h2>` + (p.hand.length ? handReihe() : '') + glaeser(p, false);
+    else if (p.wurf) h = `<h2>Goldglas voll! Du darfst würfeln.</h2><button type="button" id="wuerfeln" aria-label="Würfeln"><span>${wuerfelHtml()}</span>Tippe auf den Würfel!</button>` + glaeser(p, false);
     else if (p.trost) h = '<h2>Nichts verbunden. Nimm dir einen Trostwürfel fürs grüne Glas.</h2>' + farbwahl(p, false) + glaeser(p, false);
     else if (p.frei && !p.hand.some(f => f !== R.GOLD)) h = `<h2>Such dir ${p.frei === 2 ? 'zwei Farben' : 'eine Farbe'} aus</h2>` + farbwahl(p, p.nurBlau) + glaeser(p, false);
     else if (p.hand.length) h = `<h2>${p.hand[handWahl] === R.GOLD && [0, 1, 2].every(g => R.voll(p, g)) ? 'Leere zuerst ein volles Glas' : p.hand[handWahl] !== R.GOLD && !R.passtBlau(p, p.hand[handWahl]) ? `${R.FARBEN[p.hand[handWahl]]} passt in kein blaues Glas mehr. Leg den Stein ins grüne Tauschglas!` : 'Lege deine Zuckerwürfel in die Gläser'}</h2>` + handReihe() + glaeser(p, true);
