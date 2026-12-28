@@ -3,7 +3,7 @@
  "short_name": "Tortenturm",
  "description": "Tortenstapeln allein gegen verrückte Mitspieler oder zusammen per Link",
  "lang": "de",
- "id": "./",
+ "id": "/Tortenturm/",
  "start_url": "./",
  "scope": "./",
  "display": "standalone",

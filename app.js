@@ -47,6 +47,10 @@ function appWeg(getippt) {
   const apfel = /iPhone|iPad|iPod/.test(navigator.userAgent) || ('standalone' in navigator && navigator.maxTouchPoints > 1), handy = apfel || navigator.maxTouchPoints > 0;
   if (fertigInstalliert) w.innerHTML = '<h2>Tortenturm ist auf deinem Handy!</h2><p>Geh auf deinen Startbildschirm und tippe auf das pinke Bild mit dem Gesicht.</p>';
   else if (apfel) w.innerHTML = `<h2>Hol dir das Spiel aufs iPhone</h2><ol><li>Tippe auf Teilen ${TEILEN}<small>Nicht zu sehen? Dann zuerst auf ⋯ tippen.</small></li><li>Wähle „Zum Home-Bildschirm“</li><li>Tippe auf „Hinzufügen“</li><li>Öffne das pinke Bild einmal mit Internet</li></ol>`;
+  else if (lies('tt-versucht')) {
+    w.innerHTML = '<h2>Ist das pinke Bild da?</h2><p>Dann tippe auf deinem Startbildschirm darauf.</p><p>Dein Handy wollte die App nicht? Macht nichts, spiel einfach hier.</p><button type="button" class="gross" id="ohneapp">Hier spielen</button>';
+    $('ohneapp').onclick = () => { merke('tt-ohneapp', true); startseite(); };
+  }
   else if (!handy && !anbieten) w.innerHTML = '<h2>Tortenturm ist ein Handyspiel</h2><p>Öffne diesen Link auf deinem Handy.</p>';
   else {
     w.innerHTML = `<h2>Hol dir das Spiel aufs Handy</h2><button type="button" class="gross" id="holen">App installieren</button>${getippt && !anbieten ? '<p>Dein Handy braucht noch einen Moment. Wenn der Knopf wackelt, tippe noch einmal.</p><p>So geht es auch: Tippe oben rechts auf ⋮ und dann auf „App installieren“ oder „Zum Startbildschirm hinzufügen“.</p><p>Schon installiert? Dann tippe auf deinem Handy auf das pinke Bild mit dem Gesicht.</p>' : '<p>Kostenlos. Danach spielst du auch ohne Internet.</p>'}`;
@@ -54,7 +58,10 @@ function appWeg(getippt) {
     $('holen').onclick = async () => {
       if (!anbieten) return appWeg(true);
       const a = anbieten; anbieten = null; a.prompt(); const { outcome } = await a.userChoice;
-      if (outcome === 'accepted') w.innerHTML = '<h2>Wird installiert …</h2><p>Gleich findest du Tortenturm auf deinem Handy: das pinke Bild mit dem Gesicht.</p>', zuUhr = setTimeout(() => { fertigInstalliert = true; appWeg(); }, 25000); else appWeg(true);
+      if (outcome !== 'accepted') return appWeg(true);
+      w.innerHTML = '<h2>Wird installiert …</h2><p>Gleich findest du Tortenturm auf deinem Handy: das pinke Bild mit dem Gesicht.</p>';
+      // Ob es geklappt hat, meldet nur „appinstalled“. Kommt nichts, hat das Handy die App abgelehnt: dann geht es ohne App weiter.
+      zuUhr = setTimeout(() => { merke('tt-versucht', true); appWeg(); }, window.__wartezeit || 12000);
     };
   }
 }
@@ -63,7 +70,7 @@ function startseite() {
   const h = location.hash.slice(1);
   code = h.toUpperCase().replace(/[^A-Z0-9]/g, '');
   const alt = code && lies('tt-' + code);
-  if (!alsApp && (!code || alt?.chef)) return installieren(); // ohne Einladung nur mit App
+  if (!alsApp && !lies('tt-ohneapp') && (!code || alt?.chef)) return installieren(); // ohne Einladung nur mit App (oder wenn das Handy die App nicht annimmt)
   vorladen();
   if (alt) return beitreten(alt.name, alt.id, alt.chef, alt);
   const letzter = !code && lies('tt-letztes'), da = letzter && lies('tt-' + letzter), stand = da && lies('tt-stand-' + letzter);
